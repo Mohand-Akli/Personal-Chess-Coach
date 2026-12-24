@@ -6,7 +6,7 @@ const coach = new Worker('travail.js', {type: 'module'}), attentes = new Map();
 let numero = 0;
 
 const patience = setTimeout(() => poser($('#vue'), `<div class="wrap etroit"><h1>Le coach se prépare</h1>
-  <p>La première fois, il télécharge ce qu’il lui faut : 16 Mo. Ensuite, il s’ouvre en quelques secondes, même sans connexion.</p></div>`), 1500);
+  <p>La première fois, il télécharge ce qu’il lui faut : 8 Mo. Ensuite, il s’ouvre en quelques secondes, même sans connexion.</p></div>`), 1500);
 
 coach.onmessage = ({data}) => {
   clearTimeout(patience);
