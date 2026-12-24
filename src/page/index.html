@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Mon coach échecs</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'%3E%3Crect width='8' height='8' rx='1.4' fill='%234b7399'/%3E%3Cpath fill='%23eae9d2' d='M0 1.4A1.4 1.4 0 0 1 1.4 0H4v4H0zM4 4h4v2.6A1.4 1.4 0 0 1 6.6 8H4z'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Open+Sans:wght@400;600;700&display=swap">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <div class="tete">
+        <div>
+          <p class="marque">Mon coach échecs</p>
+          <p class="sm mut" id="info" aria-live="polite">Je charge tes parties.</p>
+        </div>
+        <div class="act" id="actions" hidden>
+          <button type="button" id="maj" class="b1">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 1 0-2.300 6.300M20.500 5v6h-6"/></svg>Actualiser
+          </button>
+          <button type="button" id="roue" class="b2" aria-label="Réglages" title="Réglages">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.700" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="8" cy="17" r="2.700" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>
+          </button>
+        </div>
+      </div>
+      <div id="tuiles" role="group" aria-label="Choisis la cadence"></div>
+    </div>
+  </header>
+  <nav aria-label="Vues" hidden><div id="onglets" role="tablist"></div></nav>
+  <main id="vue" tabindex="-1"></main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
