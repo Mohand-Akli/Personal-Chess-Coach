@@ -66,6 +66,13 @@ class Dialogue(unittest.TestCase):
         self.assertEqual((suites[0]['t'], suites[0]['v'], suites[0]['pv']), ('mate', 1, ['h5f7']))
         self.assertEqual(len(suites), 2)
 
+    def test_tout_est_referme(self):
+        with moteur.Equipe(STOCKFISH, 2) as equipe:
+            equipe.moteurs[1].programme.kill()      # celui-là s'est arrêté avant la fin
+        for m in equipe.moteurs:
+            self.assertTrue(m.programme.stdin.closed and m.programme.stdout.closed)
+            self.assertIsNotNone(m.programme.returncode)
+
     def test_analyse_une_partie_entiere(self):
         partie, etapes = FauxChessCom().ajouter(1, 1735689600), []
         d = analyse.analyser(partie, 'Joueur', LIVRE, STOCKFISH, lambda fait, total: etapes.append(fait / total), noeuds=(5000, 20000), moteurs=2)

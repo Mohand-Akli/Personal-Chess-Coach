@@ -1,4 +1,5 @@
 """Trouve Stockfish sur l'appareil et dialogue avec lui (protocole UCI)."""
+import contextlib
 import os
 import queue
 import re
@@ -105,6 +106,8 @@ class Moteur:
             self.programme.wait(timeout=2)
         except Exception:
             self.programme.kill()
+        with contextlib.suppress(OSError), self.programme:      # referme les échanges, même si le programme s'est arrêté avant
+            pass
 
 
 class Equipe:

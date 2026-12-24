@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shutil
+import socket
 import tempfile
 import threading
 import time
@@ -81,6 +82,26 @@ class Serveur(unittest.TestCase):
         self.assertEqual(self.demander('/api/joueur', b'{'), (400, {'erreur': 'Demande illisible.'}))
         self.assertEqual(self.demander('/api/joueur', [1, 2])[0], 404)
         self.assertEqual(self.demander('/api/inconnu', {})[0], 404)
+
+    def brut(self, demande):
+        """Envoie ces octets tels quels, et rend tout ce que le serveur répond avant de raccrocher."""
+        with socket.create_connection(('127.0.0.1', self.port), timeout=5) as lien:
+            lien.sendall(demande)
+            return b''.join(iter(lambda: lien.recv(65536), b''))
+
+    def test_6_une_demande_refusee_n_en_cache_pas_une_autre(self):
+        cachee = b'POST /api/arreter HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}' % self.port
+        with mock.patch.object(serveur.Reponse.coach, 'arreter', return_value={}) as arreter:
+            recu = self.brut(b'POST /api/etat HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nOrigin: https://exemple.com\r\nContent-Length: %d\r\n\r\n%s'
+                             % (self.port, len(cachee), cachee))
+        self.assertRegex(recu, rb'^HTTP/1\.\d 403 ')
+        arreter.assert_not_called()
+
+    def test_7_longueurs_impossibles(self):
+        for longueur in (b'-1', b'abc', b'100000'):
+            with self.subTest(longueur=longueur):
+                recu = self.brut(b'POST /api/actualiser HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Length: %s\r\n\r\n' % (self.port, longueur))
+                self.assertRegex(recu, rb'^HTTP/1\.\d 400 ')
 
 
 class LaPage(unittest.TestCase):

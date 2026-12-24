@@ -26,9 +26,10 @@ def edition():
 
 
 class Reponse(BaseHTTPRequestHandler):
+    """Répond à une seule demande par connexion (c'est le réglage de base de Python) : un site ne peut donc pas en glisser une
+    deuxième, valable celle-là, dans le contenu d'une demande refusée."""
     coach = None
     cle = None      # sur un téléphone, la page doit la présenter (voir telephone.py)
-    protocol_version = 'HTTP/1.1'
 
     def log_message(self, *details):
         pass
@@ -45,7 +46,7 @@ class Reponse(BaseHTTPRequestHandler):
         try:
             self.end_headers()
             self.wfile.write(corps)
-        except (BrokenPipeError, ConnectionResetError):      # la page s'est fermée entre-temps
+        except ConnectionError:      # la page s'est fermée entre-temps
             pass
 
     def local(self):
@@ -62,6 +63,10 @@ class Reponse(BaseHTTPRequestHandler):
         self.repondre(self.donner)
 
     def do_POST(self):
+        longueur = self.headers.get('Content-Length', '0')
+        if not re.fullmatch(r'\d{1,5}', longueur):
+            return self.envoyer({'erreur': 'Demande illisible.'}, code=400)
+        self.contenu = self.rfile.read(int(longueur))      # avant tout refus : raccrocher sans l'avoir lu couperait la réponse
         self.repondre(self.agir)
 
     def repondre(self, action):
@@ -101,7 +106,7 @@ class Reponse(BaseHTTPRequestHandler):
 
     def agir(self):
         try:
-            demande = json.loads(self.rfile.read(min(int(self.headers.get('Content-Length') or 0), 100000)) or b'{}')
+            demande = json.loads(self.contenu or b'{}')
         except ValueError:
             return self.envoyer({'erreur': 'Demande illisible.'}, code=400)
         action = {'/api/joueur': self.joueur, '/api/lire': self.lire, '/api/actualiser': self.actualiser, '/api/analyser': self.analyser,
@@ -140,6 +145,10 @@ class Reponse(BaseHTTPRequestHandler):
 class Serveur(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = sys.platform != 'win32'      # sous Windows, cette option laisserait deux programmes prendre le même port
+
+    def handle_error(self, demande, adresse):
+        if not isinstance(sys.exc_info()[1], ConnectionError):      # une page qui se ferme n'est pas une erreur
+            super().handle_error(demande, adresse)
 
 
 def deja_lance(port):

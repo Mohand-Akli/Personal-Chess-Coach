@@ -5,6 +5,7 @@ import http.client
 import io
 import json
 import os
+import socket
 import ssl
 import threading
 import time
@@ -159,6 +160,19 @@ class LeServeur(unittest.TestCase):
                 self.assertEqual(reponse.status, 500)
                 self.assertRegex(json.loads(reponse.read())['erreur'], r'dossier protégé\. Le détail est dans la fenêtre')
                 self.assertIn('Traceback', journal.getvalue())
+
+    def test_une_page_qui_se_ferme_ne_laisse_pas_de_trace(self):
+        """Chaque système le signale à sa façon, à la lecture de la demande ou à l'envoi de la réponse. Une vraie erreur, elle, reste visible."""
+        port = self.servir(serveur.Serveur, type('Essai', (serveur.Reponse,), {'coach': mock.Mock()}))
+        for moment in ('handle_one_request', 'end_headers'):
+            for erreur in (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, ZeroDivisionError):
+                with self.subTest(moment=moment, erreur=erreur), mock.patch('sys.stderr', io.StringIO()) as journal, \
+                        mock.patch.object(serveur.Reponse, moment, side_effect=erreur):
+                    with socket.create_connection(('127.0.0.1', port), timeout=5) as lien:
+                        lien.sendall(b'GET /api/ping HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n' % port)
+                        with contextlib.suppress(ConnectionError):
+                            self.assertEqual(lien.recv(100), b'')
+                    self.assertEqual('Traceback' in journal.getvalue(), erreur is ZeroDivisionError)
 
     def test_un_autre_programme_sur_le_port(self):
         for corps in (b'[]', b'null', b'"coach"'):
