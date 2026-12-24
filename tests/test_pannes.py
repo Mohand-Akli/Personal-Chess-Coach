@@ -1,5 +1,6 @@
 """Les pannes et les données inattendues : le coach doit continuer, ou dire clairement ce qui ne va pas."""
 import contextlib
+import gzip
 import http.client
 import io
 import json
@@ -47,7 +48,7 @@ class DonneesDeChessCom(AvecUnCoach):
         self.client.ajouter(2, self.maintenant)
         self.client.demandes.clear()
         self.assertEqual(self.coach.actualiser(), 1)
-        self.assertLessEqual(len(self.client.demandes), 2)
+        self.assertLessEqual(len(self.client.demandes), 3)
 
     def test_une_partie_jamais_analysable_laisse_passer_les_plus_anciennes(self):
         self.inscrire()
@@ -118,6 +119,23 @@ class LaConnexion(unittest.TestCase):
 
     def test_reponse_coupee(self):
         self.assertIn('connexion', self.refus(http.client.IncompleteRead(b'{')))
+
+
+class ReponseCompressee(unittest.TestCase):
+    def test_elle_se_lit(self):
+        for corps, entetes in ((gzip.compress(b'{"a": 1}'), {'Content-Encoding': 'gzip'}), (b'{"a": 1}', {})):
+            reponse = mock.MagicMock(headers=entetes)
+            reponse.__enter__.return_value = reponse
+            reponse.read.return_value = corps
+            with self.subTest(entetes=entetes), mock.patch('urllib.request.urlopen', return_value=reponse):
+                self.assertEqual(chesscom.demander('joueur'), {'a': 1})
+
+    def test_adresses_directes(self):
+        with mock.patch.object(chesscom, 'demander', return_value=None) as demander:
+            self.assertEqual(chesscom.directes('Joueur', '180+2'), [])
+            self.assertEqual(chesscom.directes('Joueur', '600'), [])
+            self.assertEqual(chesscom.directes('Joueur', '1/86400'), [])
+        self.assertEqual([a[0][0] for a in demander.call_args_list], ['joueur/games/live/180/2', 'joueur/games/live/600/0'])
 
 
 class LeServeur(unittest.TestCase):

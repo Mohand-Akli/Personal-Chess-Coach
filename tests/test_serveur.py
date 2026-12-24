@@ -57,7 +57,7 @@ class Serveur(unittest.TestCase):
             time.sleep(.02)
         etat = self.demander('/api/etat')[1]
         self.assertEqual(len(etat['liste']), 3)
-        self.assertEqual(self.demander('/api/actualiser', {}), (200, {'nouvelles': 0}))
+        self.assertEqual(self.demander('/api/actualiser', {}), (200, {'nouvelles': 0, 'attendue': False}))
 
     def test_2_la_page(self):
         code, page = self.demander('/')

@@ -45,6 +45,7 @@ class FauxChessCom:
     def __init__(self):
         self.parties_du_mois = {}
         self.pannes = 0
+        self.en_retard = set()      # parties finies que la liste du mois ne montre pas encore
         self.demandes = []
 
     def ajouter(self, numero, fin, blancs='Joueur', noirs='Adversaire', gagnant='white', genre='blitz', elo=800, classee=True, coups=OPERA):
@@ -73,4 +74,16 @@ class FauxChessCom:
             self.pannes -= 1
             from src.chesscom import Injoignable
             raise Injoignable()
-        return copy.deepcopy([g for g in self.parties_du_mois.get((annee, mois), []) if pseudo.lower() in (g['white']['username'].lower(), g['black']['username'].lower())])
+        return self._de(pseudo, [g for g in self.parties_du_mois.get((annee, mois), []) if g['url'].split('/')[-1] not in self.en_retard])
+
+    def _de(self, pseudo, parties):
+        return copy.deepcopy([g for g in parties if pseudo.lower() in (g['white']['username'].lower(), g['black']['username'].lower())])
+
+    def dernieres_classees(self, pseudo):
+        self.demandes.append('elo')
+        toutes = self._de(pseudo, [g for mois in self.parties_du_mois.values() for g in mois if g['rated']])
+        return {c: max(g['end_time'] for g in toutes if g['time_class'] == c) for c in {g['time_class'] for g in toutes}}
+
+    def directes(self, pseudo, controle):
+        self.demandes.append('direct ' + controle)
+        return self._de(pseudo, [g for mois in self.parties_du_mois.values() for g in mois if g['time_control'] == controle])

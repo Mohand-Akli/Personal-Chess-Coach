@@ -102,6 +102,26 @@ class NouvellesParties(AvecUnCoach):
         self.assertEqual([p['id'] for p in self.coach.etat()['liste']], ['5', '4', '3', '2', '1'])
         self.assertEqual(self.coach.etat()['liste'][0]['r'], 'D')
 
+    def test_une_partie_que_le_mois_ne_montre_pas_encore(self):
+        self.inscrire()
+        self.client.ajouter(5, self.maintenant - 60)
+        self.client.en_retard.add('5')
+        self.client.demandes.clear()
+        self.assertEqual(self.coach.actualiser(), 1)
+        self.assertIn('direct 180', self.client.demandes)
+        self.assertEqual(self.coach._retrouver(self.coach.historique[-1])['end_time'], self.maintenant - 60)      # on peut l'analyser aussitôt
+        self.client.demandes.clear()
+        self.assertEqual(self.coach.actualiser(), 0)
+        self.assertNotIn('direct 180', self.client.demandes)      # rien ne manque : pas de demande inutile
+
+    def test_un_temps_jamais_joue_attend_la_liste_du_mois(self):
+        self.inscrire()
+        self.client.ajouter(5, self.maintenant - 60, genre='rapid')
+        self.client.en_retard.add('5')
+        self.assertEqual((self.coach.actualiser(), self.coach.attendue), (0, True))
+        self.client.en_retard.clear()
+        self.assertEqual((self.coach.actualiser(), self.coach.attendue), (1, False))
+
     def test_la_precision_officielle_arrive_plus_tard(self):
         self.inscrire()
         self.coach.parties['4'] = f = analyse_courte(self.client.parties_du_mois, '4')
