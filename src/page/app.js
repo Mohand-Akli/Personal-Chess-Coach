@@ -84,38 +84,93 @@ async function lireAdresse() {
   dessiner();
 }
 
-/* ---- les nouvelles parties ---- */
-const PAUSE = 20000;      // entre deux recherches automatiques, en millisecondes
-let derniere = 0, rappel;
+/* ---- les nouvelles parties : la page dit quand tu reviens, le serveur sait quand demander quoi à chess.com (guet.py) ---- */
+const ABSENCE = 45000, REESSAI = 30000;      // en millisecondes : l'absence après laquelle tu as pu finir une partie, et l'attente après une coupure
+let enCours = false, rappel, manque = false;      // manque : l'heure du rappel est passée pendant que tu étais ailleurs
+let parClic = false, touchee = false;      // touchee : tu te sers de la page depuis le début de la recherche, elle ne change donc pas de vue toute seule
 
-async function actualiser(discret) {
-  if ($('#maj').disabled) return;
+async function chercher(motif) {
+  if (enCours || !S.etat?.liste) return;
+  enCours = true;
+  manque = false;
   clearTimeout(rappel);
-  const bouton = $('#maj'), avant = S.etat.disc;
-  bouton.disabled = true;
-  bouton.classList.add('va');
-  info('Je demande tes nouvelles parties à chess.com…');
-  try {
-    const {nouvelles, attendue} = await api('/api/actualiser', {});
-    await relire();
-    if (nouvelles && !discret) {
-      Object.assign(parties.liste, {cadence: null, resultat: 'tout'});
-      aller('parties');
-    } else if (nouvelles) ['partie', 'reglages'].includes(S.vue) ? entete() : dessiner();
-    if (attendue) rappel = setTimeout(() => actualiser(true), 3 * PAUSE);
-    info(attendue ? 'Ta partie est finie, mais chess.com ne l’a pas encore publiée. Je la guette, elle s’affichera toute seule.' : nouvelles ? nouveautes(nouvelles, avant) : discret ? '' : `Rien de nouveau sur chess.com. Ta dernière partie : ${quand(S.etat.liste[0].fin)}.`);
-  } catch (e) {
-    info(e.message);
-  } finally {
-    derniere = Date.now();
-    bouton.disabled = false;
-    bouton.classList.remove('va');
+  if (motif !== 'rappel') {
+    [parClic, touchee] = [motif === 'clic', false];
+    info('Je regarde si tu as une nouvelle partie…');
   }
+  let attente = REESSAI;
+  tourner(true);
+  try {
+    const r = await api('/api/actualiser', {motif});
+    if (r.dans > 10 && r.etat === 'attente') {      // le dernier regard date de moins d'une minute
+      info(`${S.etat.maj ? `À jour à ${heure(S.etat.maj)}. ` : ''}Je regarde de nouveau dans moins d’une minute.`);
+      tourner(false);
+    } else if (r.etat !== 'attente') {
+      const nouvelles = await arrivees();
+      expliquer(r);
+      if (!nouvelles) info(r.jusqua ? `Il peut manquer une partie finie après ${heure(r.jusqua)}.` : parClic ? `Rien de nouveau sur chess.com. Ta dernière partie : ${quand(S.etat.liste[0].fin)}.` : '');
+      tourner(false);
+    }
+    attente = r.dans * 1000;
+  } catch (e) {
+    tourner(false);
+    info(e.message);
+  }
+  enCours = false;
+  if (attente) rappel = setTimeout(() => { if (document.hidden) manque = true; else chercher('rappel'); }, attente);
+}
+
+function tourner(oui) {
+  $('#maj').disabled = oui;
+  $('#maj').classList.toggle('va', oui);
+}
+
+// Relit l'état du coach, et montre les parties qui viennent d'arriver. Rend leur nombre.
+async function arrivees() {
+  const {liste, disc} = S.etat, connues = new Set(liste.map(p => p.id));
+  await relire();
+  const n = S.etat.liste.filter(p => !connues.has(p.id)).length;
+  if (!n) return 0;
+  if (!touchee && S.vue !== 'reglages') {
+    Object.assign(parties.liste, {cadence: null, resultat: 'tout'});
+    aller('parties', {haut: false});
+    scrollTo(0, 0);
+  } else if (['partie', 'reglages'].includes(S.vue)) entete();
+  else dessiner();
+  info(nouveautes(n, disc));
+  return n;
+}
+
+// chess.com redonne les mêmes listes pendant une demi-heure. D'ici là, ta partie se trouve dans celle de ton adversaire.
+function expliquer(r) {
+  $('#contre').hidden = r.etat !== 'copies';
+  if (r.etat !== 'copies') return;
+  const a = heure(60 * Math.ceil(Date.now() / 60000 + r.dans / 60));
+  poser($('#copies'), `${r.finie ? `Ta partie finie à ${heure(r.finie)} s’affichera` : 'Si tu viens d’en finir une, elle s’affichera'} toute seule à ${a} : chess.com ne me la montre pas avant.
+    Pour la voir tout de suite, écris le pseudo de ton adversaire.`);
+}
+
+async function chercherContre(form) {
+  const bouton = $('button', form), echec = $('#echec');
+  bouton.disabled = true;
+  echec.textContent = '';
+  try {
+    await api('/api/contre', {pseudo: form.adversaire.value});
+    touchee = false;
+    if (await arrivees()) {
+      clearTimeout(rappel);
+      form.reset();
+      form.hidden = true;
+    } else echec.textContent = 'Je ne vois pas de nouvelle partie contre ce joueur. Vérifie son pseudo.';
+  } catch (e) {
+    echec.textContent = e.message;
+  }
+  bouton.disabled = false;
 }
 
 function nouveautes(n, avant) {
   const communes = CADENCES.filter(c => S.etat.disc[c] && avant[c]), apres = S.etat.disc;
-  const elos = communes.filter(c => avant[c].elo !== apres[c].elo).map(c => `${NOMS[c]} : ${avant[c].elo} → ${apres[c].elo}`);
+  const elos = CADENCES.filter(c => apres[c] && apres[c].elo !== avant[c]?.elo).map(c => `${NOMS[c]} : ${avant[c] ? avant[c].elo + ' → ' : ''}${apres[c].elo}`);
   const passes = communes.filter(c => apres[c].prochain > avant[c].prochain).map(c => ` Palier ${apres[c].prochain - 100} passé en ${c} ! Le prochain est ${apres[c].prochain}.`);
   return `${pluriel(n, 'nouvelle partie', 'nouvelles parties')}. ${elos.length ? elos.join(', ') + '.' : 'Ton Elo n’a pas changé.'}${passes.join('')}`;
 }
@@ -158,11 +213,12 @@ async function clic(e) {
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
   const q = b.dataset;
-  if (b.id === 'maj') return actualiser();
+  if (b.id === 'maj') return chercher('clic');
+  touchee = true;
   if (b.id === 'roue') return aller('reglages', {tout: true});
   if (b.id === 'arreter') { arretees = true; S.tache = await api('/api/arreter', {}); return; }
   if (b.id === 'installe') return verifierStockfish(b);
-  if (b.id === 'relire') { await api(S.etat.liste ? '/api/actualiser' : '/api/lire', {}); return attendreLecture(); }
+  if (b.id === 'relire') { if (S.etat.liste) return chercher('clic'); await api('/api/lire', {}); return attendreLecture(); }
   if (b.id === 'autre') { S.etat.pseudo = null; return dessiner(); }
   if (b.id === 'retour') return revenirALaListe();
   if (q.lot !== undefined) return demander(q.lot ? {cadence: q.lot} : {});
@@ -212,23 +268,30 @@ async function verifierStockfish(bouton) {
 document.addEventListener('click', e => clic(e).catch(erreur => info(erreur.message)));
 
 document.addEventListener('submit', async e => {
-  if (e.target.id !== 'joueur') return;
   e.preventDefault();
+  if (e.target.id === 'contre') return chercherContre(e.target);
   const avant = S.etat.pseudo;
   if (!await accueil.envoyer(e.target)) return;
+  if (avant !== S.etat.pseudo) {      // ce que l'on attendait concernait l'autre joueur
+    clearTimeout(rappel);
+    $('#contre').hidden = true;
+  }
   if (!pret()) return attendreLecture();
   if (avant !== S.etat.pseudo) Object.assign(parties.liste, {cadence: null, resultat: 'tout'});
   aller('parties');
   scrollTo(0, 0);      // le message est en haut de la page
   info('Réglages enregistrés.');
+  if (avant !== S.etat.pseudo) chercher('retour');
 });
 
 document.addEventListener('keydown', e => {
   const sens = {ArrowRight: 'plus', ArrowLeft: 'moins'}[e.key];
   if (!sens || e.metaKey || e.ctrlKey || e.altKey || e.target.closest('#onglets, input') || !VUES[S.vue]?.avancer) return;
   VUES[S.vue].avancer(sens);
+  touchee = true;
   e.preventDefault();
 });
+for (const geste of ['wheel', 'touchmove', 'input']) addEventListener(geste, () => { touchee = true; }, {passive: true});
 
 let retard;
 addEventListener('resize', () => {
@@ -238,9 +301,22 @@ addEventListener('resize', () => {
     if (S.vue === 'partie' && S.partie && $('#graphique')) { partie.graphique(); partie.montrerCoup(); }
   }, 120);
 });
-// Tu reviens sur la page après une partie : le coach va la chercher sans que tu cliques.
-document.addEventListener('visibilitychange', () => { if (!document.hidden && pret() && Date.now() - derniere > PAUSE) actualiser(true); });
 addEventListener('popstate', () => lireAdresse());
+
+// Tu reviens sur la page après une partie : le coach va la chercher sans que tu cliques.
+let parti = document.hidden || !document.hasFocus() ? Date.now() : null;      // la page a pu s'ouvrir dans un autre onglet, ou derrière une autre fenêtre
+const partir = () => { parti ??= Date.now(); };
+function revenir() {
+  if (parti === null || document.hidden) return;
+  const absence = Date.now() - parti;
+  parti = null;
+  if (!S.etat?.liste) return;
+  if (absence >= ABSENCE) chercher('retour');
+  else if (manque) chercher('rappel');
+}
+document.addEventListener('visibilitychange', () => document.hidden ? partir() : revenir());
+addEventListener('blur', partir);
+addEventListener('focus', revenir);
 
 /* ---- le démarrage ---- */
 async function attendreLecture() {
@@ -259,17 +335,17 @@ async function attendreLecture() {
 (async () => {
   try {
     await relire();
-    if (!pret()) {
+    if (!S.etat.liste) {
       info('');
       dessiner();
-      if (S.etat.pseudo) { if (!S.etat.lecture) await api(S.etat.liste ? '/api/actualiser' : '/api/lire', {}); await attendreLecture(); }
+      if (S.etat.pseudo) { if (!S.etat.lecture) await api('/api/lire', {}); await attendreLecture(); }
       return;
     }
     S.cadence = cap().cadence || S.cadence;
     S.tache = await api('/api/tache');
     await lireAdresse();
     if (S.tache.file.length) suivre();
-    await actualiser(true);
+    await chercher('retour');
   } catch (e) {
     info(e.message);
   }

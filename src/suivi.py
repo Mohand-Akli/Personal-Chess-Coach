@@ -3,12 +3,12 @@
 Tout est rangé dans le dossier « donnees », sur ton appareil :
 - reglages.json : ton pseudo et les joueurs à ignorer ;
 - joueurs/<pseudo>/historique.json : une ligne par partie jouée ;
+- joueurs/<pseudo>/guet.json : jusqu'à quelle heure toutes tes parties sont là ;
 - joueurs/<pseudo>/parties/<id>.json : les parties analysées ;
 - joueurs/<pseudo>/photos.json : les adresses des photos de profil ;
 - joueurs/<pseudo>/conseils.json : des conseils écrits à la main (facultatif, voir conseils.py et repertoire.py).
 """
 import collections
-import datetime
 import json
 import os
 import sys
@@ -17,6 +17,7 @@ import time
 
 from . import analyse, chesscom, conseils, moteur, stats
 from .echecs import lire_pgn
+from .guet import Guet
 from .ouvertures import Livre
 from .repertoire import repertoire
 
@@ -89,8 +90,7 @@ class Coach:
     def _charger(self, pseudo):
         self.pseudo = pseudo if chesscom.pseudo_valide(pseudo) else None
         self.historique, self.parties, self.photos, self.ecrits = [], {}, {}, {}
-        self.archives, self.maj, self._repertoire = collections.OrderedDict(), None, (None, None)
-        self.attendue = False    # une partie est finie, mais chess.com ne la montre pas encore
+        self._repertoire = (None, None)
         self.ratees = set()      # parties que Stockfish n'a pas pu analyser : on ne les propose plus d'office
         self.lecture = None      # avancement de la toute première lecture des parties
         if self.pseudo:
@@ -101,6 +101,7 @@ class Coach:
             if os.path.isdir(dossier):
                 lues = {f[:-5]: lire(os.path.join(dossier, f), {}) for f in os.listdir(dossier) if f.endswith('.json') and not f.startswith('.')}
                 self.parties = {i: p for i, p in lues.items() if p}
+        self.guet = Guet(self, lire(self._du_joueur('guet.json'), {}).get('complet') if self.pseudo else None)      # il sait quand demander quoi à chess.com
         self._trier()
 
     def _trier(self):
@@ -157,12 +158,13 @@ class Coach:
             with self.reseau:
                 mois = self.client.archives(self.pseudo)
                 self.lecture['total'] = len(mois)
-                for i, (annee, numero) in enumerate(mois):
-                    self._mois(annee, numero, garder=len(mois))
+                for i, m in enumerate(mois):
+                    if not self.guet.recents.get(m):
+                        self.guet.recevoir((m, 'json'), garder=len(mois))
                     self.lecture['fait'] = i + 1
-                self._ajouter([g for cle in mois for g in self.archives[cle]])
-                while len(self.archives) > 3:      # on ne garde en mémoire que les mois récents
-                    self.archives.popitem(last=False)
+                self.ajouter([g for parties in self.guet.recents.values() for g in parties.values()])
+                self.guet.oublier()
+                self.guet.finir()
             if self.historique:
                 self.lecture = None
             else:
@@ -170,75 +172,57 @@ class Coach:
         except Exception as e:
             self.lecture['erreur'] = str(e) or repr(e)
 
-    def actualiser(self):
-        """Va chercher les parties jouées depuis la dernière visite. Rend leur nombre."""
-        with self.reseau:      # une seule demande à la fois : aucune partie n'entre deux fois
-            derniere = max((h['fin'] for h in self.historique), default=time.time())
-            jour, fin, lues = _date(derniere - JOUR), _date(time.time()), []
-            mois = [divmod(n, 12) for n in range(jour.year * 12 + jour.month - 1, fin.year * 12 + fin.month)]
-            mois = [(annee, reste + 1) for annee, reste in mois]
-            if len(mois) > 3:      # après une longue pause, on ne lit que les mois où tu as joué
-                joues = set(self.client.archives(self.pseudo))
-                mois = [m for m in mois if m in joues]
-            for annee, numero in mois:
-                lues += self._mois(annee, numero, frais=True)
-            return self._ajouter(lues) + self._en_retard()
+    def actualiser(self, motif='clic'):
+        """Avance la recherche de tes nouvelles parties (voir guet.py). Rend son état, et dans combien de secondes la page doit rappeler."""
+        with self.reseau:
+            return self.guet.actualiser(motif)
 
-    def _en_retard(self):
-        """chess.com met parfois longtemps à ajouter une partie finie à la liste du mois. L'Elo, lui, change aussitôt :
-        s'il révèle une partie qui manque, on la cherche parmi toutes celles jouées avec tes temps habituels."""
-        ajoutees, self.attendue = 0, False
-        try:
-            for genre, fin in self.client.dernieres_classees(self.pseudo).items():
-                cadence = chesscom.CADENCES[genre]
-                recentes = [h for h in self.historique if h['cadence'] == cadence][-100:]
-                manque = lambda: fin > time.time() - JOUR and not any(h['fin'] >= fin - 5 for h in self.historique if h['cadence'] == cadence)
-                for controle, _ in collections.Counter(h['controle'] for h in recentes).most_common(3):
-                    if manque():
-                        ajoutees += self._ajouter([g for g in self.client.directes(self.pseudo, controle) if g['end_time'] > fin - JOUR])
-                self.attendue = self.attendue or fin > time.time() - 3600 and manque()
-        except chesscom.Injoignable:      # la liste du mois a déjà été lue : on s'en contente
-            pass
-        return ajoutees
+    def contre(self, pseudo):
+        """Cherche ta partie dans la liste de ton adversaire. Rend le nombre de nouvelles parties."""
+        pseudo = str(pseudo or '').split('?')[0].strip().rstrip('/').split('/')[-1]      # un lien vers son profil convient aussi
+        if not chesscom.pseudo_valide(pseudo):
+            raise Refus('Ce pseudo n’est pas valide. Écris-le comme sur chess.com.')
+        if pseudo.lower() == self.pseudo.lower():
+            raise Refus('C’est ton pseudo. Il me faut celui de ton adversaire.')
+        with self.reseau:
+            return self.guet.contre(pseudo)
 
-    def _mois(self, annee, numero, frais=False, garder=3):
-        """Les parties d'un mois. Les derniers mois lus restent en mémoire."""
-        cle = (annee, numero)
-        if frais or cle not in self.archives:
-            self.archives[cle] = self.client.parties(self.pseudo, annee, numero)
-            while len(self.archives) > max(3, garder):
-                self.archives.popitem(last=False)
-        self.archives.move_to_end(cle)
-        return self.archives[cle]
+    def dater(self, complet):
+        """Retient jusqu'à quelle heure toutes tes parties sont là : le coach peut s'arrêter sans oublier celles qui manquent."""
+        ecrire(self._du_joueur('guet.json'), {'complet': complet})
 
-    def _ajouter(self, lues):
-        """Range les nouvelles parties d'un seul coup : une coupure ne laisse rien à moitié."""
+    def ajouter(self, lues):
+        """Range les nouvelles parties d'un seul coup : une coupure ne laisse rien à moitié. Rend leur nombre.
+        Une même partie peut venir de deux listes, sous deux identifiants : on la reconnaît à son heure de fin, car on n'en joue qu'une à la fois."""
         with self.verrou:
-            connues, nouvelles = {h['id'] for h in self.historique}, []
+            connues, nouvelles, corrigees = {h['fin']: h for h in self.historique}, [], 0
             for g in lues:
-                i = chesscom.identifiant(g)
-                if g.get('accuracies'):
-                    self._officialiser(i, g['accuracies'])
-                if i not in connues:
-                    try:
-                        nouvelles.append(self._ligne(i, g))
-                    except (KeyError, TypeError, ValueError):      # il manque une information : on lit quand même les autres
-                        continue
-                    connues.add(i)
-            self.maj = time.time()
-            if nouvelles:
+                h = connues.get(g['end_time'])
+                if h:
+                    if g.get('accuracies'):
+                        self._officialiser(h['id'], g['accuracies'])
+                    if g.get('rated') not in (None, h['classee']):      # l'une des deux listes ne dit pas si la partie est classée
+                        h['classee'], corrigees = g['rated'], corrigees + 1
+                    continue
+                try:
+                    h = self._ligne(g)
+                except (KeyError, TypeError, ValueError):      # il manque une information : on lit quand même les autres
+                    continue
+                nouvelles.append(h)
+                connues[h['fin']] = h
+            if nouvelles or corrigees:
                 self.historique = sorted(self.historique + nouvelles, key=lambda h: h['fin'])
                 self._trier()
                 ecrire(self._du_joueur('historique.json'), [{c: v for c, v in h.items() if c not in ('exclu', 'compte')} for h in self.historique])
             return len(nouvelles)
 
-    def _ligne(self, i, g):
+    def _ligne(self, g):
         """Une partie de chess.com, réduite à une ligne de l'historique."""
         moi, lui = ('white', 'black') if g['white']['username'].lower() == self.pseudo.lower() else ('black', 'white')
         r = g[moi]['result']
-        return {'id': i, 'fin': g['end_time'], 'cadence': chesscom.CADENCES[g['time_class']], 'controle': g['time_control'], 'couleur': moi[0],
+        return {'id': chesscom.identifiant(g), 'fin': g['end_time'], 'cadence': chesscom.CADENCES[g['time_class']], 'controle': g['time_control'], 'couleur': moi[0],
                 'adversaire': g[lui]['username'], 'resultat': 'V' if r == 'win' else 'N' if r in analyse.NULLES else 'D', 'elo': g[moi]['rating'],
-                'elo_lui': g[lui]['rating'], 'classee': bool(g['rated']), 'debut': ' '.join(san for san, _ in lire_pgn(g['pgn'], limite=10))}
+                'elo_lui': g[lui]['rating'], 'classee': g.get('rated') is not False, 'debut': ' '.join(san for san, _ in lire_pgn(g['pgn'], limite=10))}
 
     def _officialiser(self, i, precisions):
         """chess.com calcule la précision d'une partie quand tu demandes son bilan là-bas : son chiffre remplace alors l'estimation."""
@@ -252,14 +236,15 @@ class Coach:
         ecrire(self._du_joueur('parties', i + '.json'), p)
 
     def _retrouver(self, h):
-        """Relit une partie dans les archives de chess.com. Elles sont rangées par mois, à l'heure de Californie."""
+        """Une partie telle que chess.com la donne, avec tous ses coups. Celles des derniers mois lus sont encore en mémoire."""
+        mois, guet = chesscom.mois_de(h['fin']), self.guet
+        lectures = [lambda format=f: guet.lire((mois, format)) for f in ('json', 'pgn')] + [lambda format=f: guet.chez(h['adversaire'], mois, format) for f in ('json', 'pgn')]
         with self.reseau:
-            for d in (_date(h['fin'] - JOUR / 3), _date(h['fin'])):
-                for g in self._mois(d.year, d.month):
-                    if chesscom.identifiant(g) == h['id']:
-                        return g
-            for g in self.client.directes(self.pseudo, h['controle']):      # trop récente pour la liste du mois
-                if chesscom.identifiant(g) == h['id']:
+            for lecture in [None] + lectures:
+                if lecture:
+                    lecture()
+                g = guet.recents.get(mois, {}).get(h['fin'])
+                if g:
                     return g
         raise RuntimeError('Cette partie n’est plus dans les archives de chess.com.')
 
@@ -349,9 +334,9 @@ class Coach:
             self.tache.update(fait=fait, total=total)
 
         h = next(h for h in self.historique if h['id'] == i)
-        g = self._retrouver(h)
+        g = dict(self._retrouver(h), rated=h['classee'])
         d = analyse.analyser(g, self.pseudo, self.livre, self.stockfish, progres, moteurs=moteur.combien())
-        f = analyse.fiche(d, self.pseudo, compte=not h['exclu'], officiel=g.get('accuracies'))
+        f = dict(analyse.fiche(d, self.pseudo, compte=not h['exclu'], officiel=g.get('accuracies')), id=i)
         with self.verrou:
             ecrire(self._du_joueur('parties', i + '.json'), f)
             self.parties[i] = f
@@ -365,7 +350,7 @@ class Coach:
             if not self.pseudo or not self.historique:
                 return e
             etapes, analysees = stats.paliers(self.historique), [p for p in self.parties.values() if p['compte']]
-            e.update(maj=self.maj, courbe=stats.courbes(self.historique), paliers=etapes, disc={}, conseils={}, date=self.ecrits.get('date'))
+            e.update(maj=self.guet.vu, courbe=stats.courbes(self.historique), paliers=etapes, disc={}, conseils={}, date=self.ecrits.get('date'))
             for c in stats.CADENCES:
                 niveau = stats.niveau(self.historique, c, etapes)
                 if niveau:
@@ -406,7 +391,3 @@ class Coach:
         elif time.time() - h['fin'] < 2 * JOUR:
             o['neuf'] = True
         return o
-
-
-def _date(secondes):
-    return datetime.datetime.fromtimestamp(secondes, datetime.timezone.utc)

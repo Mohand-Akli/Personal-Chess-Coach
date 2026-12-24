@@ -16,7 +16,7 @@ class Etiquettes(unittest.TestCase):
 
     def test_partie_de_l_opera(self):
         obtenues = {'%d%s%s' % (x['no'], '.' if x['blancs'] else '...', x['san']): x['etiquette'] for x in self.d['coups']}
-        for coup, attendue in {'1.e4': 'theorique', '4...Bxf3': 'erreur', '6...Nf6': 'erreur', '8.Nc3': 'bon', '9...b5': 'erreur', '16.Qb8+': 'meilleur', '17.Rd8#': 'meilleur'}.items():
+        for coup, attendue in {'1.e4': 'theorique', '4...Bxf3': 'erreur', '6...Nf6': 'erreur', '8.Nc3': 'bon', '9...b5': 'erreur', '16.Qb8+': 'brillant', '17.Rd8#': 'excellent'}.items():
             with self.subTest(coup=coup):
                 self.assertEqual(obtenues[coup], attendue)
 
@@ -40,6 +40,37 @@ class Etiquettes(unittest.TestCase):
         coup['apres'] = {'t': 'mate', 'v': 4}
         analyse.etiqueter(self.d, LIVRE)
         self.assertEqual(coup['etiquette'], 'gaffe')
+
+
+class CoupsRares(unittest.TestCase):
+    """« Brillant » et « excellent », sur des positions de vraies parties dont chess.com a donné l'étiquette. Évaluations de Stockfish 19, pour le camp au trait."""
+    FOU_POUR_DEUX_PIONS = '1r5k/2b2prp/1p2p3/p7/2PQ3P/1P3qP1/P4P2/3R1RK1 b - - 3 28', 'Bxg3', 883, 632, 949
+    PLUSIEURS_MATS = '1r5k/5prp/1p2p3/p7/2PQ3P/1P1R1qb1/P4P2/5RK1 b - - 1 29', 'Bh2+', 'mat', 'mat', 'mat'
+
+    def etiquette(self, fen, san, avant, second, apres, elo=549):
+        p = Position(fen)
+        e = lambda v: {'t': 'mate', 'v': 2} if v == 'mat' else {'t': 'cp', 'v': v}
+        x = {'no': 28, 'blancs': p.blancs, 'moi': True, 'san': san, 'uci': p.uci(p.lire_san(san)), 'fen': fen, 'avant': e(avant), 'second': e(second),
+             'apres': {'t': 'mate', 'v': -1} if apres == 'mat' else {'t': 'cp', 'v': -apres}, 'reponse_uci': [], 'perte': 0}
+        x['meilleur_uci'] = x['uci']
+        analyse.etiqueter({'elo': elo, 'elo_lui': elo, 'ouverture': '', 'coups': [x]}, LIVRE)
+        return x['etiquette']
+
+    def test_un_fou_contre_deux_pions_est_brillant_chez_un_debutant(self):
+        self.assertEqual(self.etiquette(*self.FOU_POUR_DEUX_PIONS), 'brillant')
+
+    def test_a_un_meilleur_niveau_il_faut_donner_davantage(self):
+        self.assertEqual(self.etiquette(*self.FOU_POUR_DEUX_PIONS, elo=1500), 'meilleur')
+
+    def test_rien_de_brillant_si_la_partie_etait_gagnee_sans_ce_coup(self):
+        self.assertEqual(self.etiquette(*self.PLUSIEURS_MATS), 'meilleur')
+        self.assertEqual(self.etiquette('8/7p/8/8/4P3/2kP4/P1p2RPP/6K1 w - - 1 50', 'Rxc2+', 748, 675, 777, elo=485), 'meilleur')
+
+    def test_un_echange_n_est_pas_un_sacrifice(self):
+        self.assertEqual(self.etiquette('r2q1r1k/1bppbp1p/1p2p3/p3P3/1n1P4/1PNB1N2/P1PQ1PPP/R3K2R b KQ - 1 12', 'Nxd3+', 16, 10, 5), 'meilleur')
+
+    def test_le_seul_coup_qui_gagne_est_excellent_meme_si_c_est_mat(self):
+        self.assertEqual(self.etiquette('1r5k/5prp/1p2p3/p7/2PQ3P/1P1R1q2/P4P1K/5R2 b - - 0 30', 'Qg2#', 'mat', -2, 'mat'), 'excellent')
 
 
 class Precision(unittest.TestCase):

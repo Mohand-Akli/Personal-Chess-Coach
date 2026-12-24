@@ -77,7 +77,7 @@ class Dialogue(unittest.TestCase):
         partie, etapes = FauxChessCom().ajouter(1, 1735689600), []
         d = analyse.analyser(partie, 'Joueur', LIVRE, STOCKFISH, lambda fait, total: etapes.append(fait / total), noeuds=(5000, 20000), moteurs=2)
         self.assertEqual(len(d['coups']), 33)
-        self.assertEqual(d['coups'][-1]['etiquette'], 'meilleur')      # l'échec et mat
+        self.assertEqual(d['coups'][-1]['etiquette'], 'excellent')      # l'échec et mat : le seul coup qui gagne
         self.assertEqual(etapes[-1], 1)
         f = analyse.fiche(d, 'Joueur')
         self.assertGreater(f['moi']['prec'], f['lui']['prec'])

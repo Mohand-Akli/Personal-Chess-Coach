@@ -18,6 +18,7 @@ NULLES = ('agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevs
 # Dans l'ordre du tableau de chess.com : Brillant, Excellent, Délicat, Théorique, Meilleur, Très bien, Bon, Imprécision, Erreur, Manqué, Gaffe
 ETIQUETTES = ('brillant', 'excellent', 'delicat', 'theorique', 'meilleur', 'tres_bien', 'bon', 'imprecision', 'erreur', 'manque', 'gaffe')
 FAUTE_GRAVE = 20      # points de chances de gagner perdus en un seul coup
+DEBUTANT = 1000       # sous cet Elo, chess.com est plus généreux : un fou contre deux pions compte déjà comme un sacrifice
 FINS = {'checkmated': 'par échec et mat', 'resigned': 'par abandon', 'timeout': 'au temps', 'abandoned': 'par abandon de partie',
         'stalemate': 'par pat', 'repetition': 'par répétition', 'agreed': 'par accord', 'insufficient': 'faute de matériel',
         '50move': 'par la règle des 50 coups', 'timevsinsufficient': 'au temps, sans matériel pour mater'}
@@ -139,7 +140,8 @@ def etiqueter(d, livre):
         coup = p.lire_uci(x['uci'])
         prec = coups[k - 1] if k else None
         premier = x['uci'] == x['meilleur_uci']
-        r = raideur_de(d['elo'] if x['moi'] else d['elo_lui'])
+        elo = d['elo' if x['moi'] else 'elo_lui'] or 1000
+        r = raideur_de(elo)
         w0, w1, perdus = points(x['avant'], r), 1 - points(x['apres'], r), points_perdus(x, r)
         cadeau = points_perdus(prec, r) if prec else 0
         if premier:
@@ -168,9 +170,9 @@ def etiqueter(d, livre):
         autre = x['second'] if premier else x['avant']      # ce que valait la position sans ce coup
         if e in ('meilleur', 'tres_bien') and autre:
             sans_lui = points(autre, r)
-            if w1 >= .45 and sans_lui < .96 and sacrifice(p, coup):
+            if w1 >= .45 and not deja_gagne(sans_lui, w0) and sacrifice(p, coup, 1 if elo < DEBUTANT else 2):
                 e = 'brillant'
-            elif premier and not reprise and w0 - sans_lui >= .2 and .1 < w0 < .97:
+            elif premier and not reprise and w0 - sans_lui >= .2 and w0 > .1:
                 e = 'excellent'
         elif e in ('bon', 'imprecision') and not reprise and w1 >= .3 and delicat(coups, k, r):
             e = 'delicat'
@@ -184,12 +186,17 @@ def coute(x):
     return bilan_materiel(x['fen'], [x['uci']] + x['reponse_uci'][:5], x['blancs'], 6) <= -1
 
 
-def sacrifice(p, coup):
-    """La pièce jouée (pas un pion) peut être prise, et l'échange coûte au moins deux points."""
+def deja_gagne(sans_lui, avec_lui):
+    """La partie était-elle gagnée même sans ce coup ? Dès 0,96 point attendu, oui, sauf si le coup réduit encore de moitié ce qui restait à craindre."""
+    return sans_lui >= .985 or sans_lui >= .96 and 1 - avec_lui > (1 - sans_lui) / 2
+
+
+def sacrifice(p, coup, cout=2):
+    """La pièce jouée (pas un pion) peut être prise, et l'échange coûte au moins ce nombre de points."""
     n = p.jouer(coup)
     prise = VALEURS[p.cases[coup[1]].upper()] if p.cases[coup[1]] != '.' else 0
     return coup[2] is None and bool(n.legaux()) and any(
-        c == nom_case(coup[1]) and genre != 'P' and gain - prise >= 2 for c, genre, gain in n.en_prise(p.blancs))
+        c == nom_case(coup[1]) and genre != 'P' and gain - prise >= cout for c, genre, gain in n.en_prise(p.blancs))
 
 
 def mat_en_un(p):

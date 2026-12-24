@@ -58,7 +58,12 @@ class Serveur(unittest.TestCase):
             time.sleep(.02)
         etat = self.demander('/api/etat')[1]
         self.assertEqual(len(etat['liste']), 3)
-        self.assertEqual(self.demander('/api/actualiser', {}), (200, {'nouvelles': 0, 'attendue': False}))
+        self.assertEqual(self.demander('/api/actualiser', {'motif': 'retour'}), (200, {'etat': 'a_jour', 'dans': None}))      # tout vient d'être lu
+        code, reponse = self.demander('/api/actualiser', {'motif': 'clic'})
+        self.assertEqual((code, reponse['etat']), (200, 'attente'))
+        self.assertGreater(reponse['dans'], 0)
+        self.assertEqual(self.demander('/api/contre', {'pseudo': 'adversaire'}), (200, {'nouvelles': 0}))
+        self.assertEqual(self.demander('/api/contre', {'pseudo': 'joueur'})[0], 400)
 
     def test_2_la_page(self):
         code, page = self.demander('/')
