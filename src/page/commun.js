@@ -8,8 +8,9 @@ export const S = {
   tache: {file: [], faites: 0},   // les analyses en cours (/api/tache)
 };
 
-// Le coach tourne sur un ordinateur, ou dans l'application Android : quelques textes changent.
+// Le coach tourne sur un ordinateur, dans l'application Android, ou dans le navigateur sans rien installer : quelques textes changent.
 export const telephone = () => S.etat?.systeme === 'android';
+export const navigateur = () => S.etat?.systeme === 'web';
 
 export const $ = (selecteur, racine = document) => racine.querySelector(selecteur);
 export const $$ = (selecteur, racine = document) => [...racine.querySelectorAll(selecteur)];
@@ -82,18 +83,23 @@ export function badge(etiquette) {
   return `<span class="bg" style="background:${e.couleur}" title="${e.nom}"><svg viewBox="0 0 24 24" role="img" aria-label="${e.nom}" fill="#fff">${e.dessin}</svg></span>`;
 }
 
-/* ---- serveur ---- */
+/* ---- les échanges avec le coach ---- */
+let transmettre = async (adresse, corps) => {
+  const reponse = await fetch(adresse, corps === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: corps});
+  return {ok: reponse.ok, texte: await reponse.text()};
+};
+export const brancher = autrement => { transmettre = autrement; };      // dans un navigateur sans serveur (web/navigateur.js)
+
 let edition = null;      // la page se recharge seule quand ses fichiers ont changé, jamais pendant une analyse
 
 export async function api(adresse, demande) {
-  const options = demande === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(demande)};
   let reponse;
   try {
-    reponse = await fetch(adresse, options);
+    reponse = await transmettre(adresse, demande && JSON.stringify(demande));
   } catch {
     throw Error(`Le coach est arrêté. ${telephone() ? 'Ferme l’application, puis rouvre-la.' : 'Relance-le, puis recharge la page.'}`);
   }
-  const donnees = JSON.parse(typographie(await reponse.text()));
+  const donnees = JSON.parse(typographie(reponse.texte));
   if (!reponse.ok) throw Error(donnees.erreur || 'Le coach ne répond pas.');
   if (donnees.page) {
     edition = edition || donnees.page;
@@ -122,7 +128,7 @@ export const barres = (lignes, unite = '', decimales = 0, maximum = Math.max(...
 
 // Le temps que prennent une vingtaine d'analyses.
 export const patience = () => telephone() ? 'Compte de cinq à vingt minutes, selon ton téléphone. Tu peux éteindre l’écran, ça continue.'
-  : 'Compte quelques minutes. Tu peux continuer à naviguer pendant ce temps.';
+  : `Compte quelques minutes. ${navigateur() ? 'Garde cette fenêtre ouverte.' : 'Tu peux continuer à naviguer pendant ce temps.'}`;
 
 // Quand trop peu de parties sont analysées dans une cadence : le bouton pour en analyser vingt d'un coup.
 export function proposerAnalyses(cadence, d) {

@@ -1,0 +1,68 @@
+name: Web app
+
+on:
+  push:
+    branches: [main]
+    paths: &paths ['web/**', 'src/**', 'tests/outils.py', 'android/licences.txt', '.github/workflows/site.yml']
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    name: ${{ matrix.browser }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {browser: chrome, os: windows-latest}
+          - {browser: edge, os: windows-latest}
+          - {browser: firefox, os: ubuntu-latest}
+    steps: &steps
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+
+      - name: Use the web app like a new player would
+        run: python web/essayer.py ${{ matrix.browser }}
+        env:
+          PYTHONUTF8: '1'
+
+  try-on-mac:      # on its own, because GitHub sometimes has no Mac available: the web app is published anyway
+    name: ${{ matrix.browser }}
+    runs-on: macos-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        browser: [safari]
+    steps: *steps
+
+  publish:
+    if: github.event_name == 'push'
+    needs: try
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency: pages
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+
+      - name: Build the web app
+        run: python web/construire.py
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/site
+      - id: pages
+        uses: actions/deploy-pages@v5

@@ -53,25 +53,34 @@ def fraicheur(entetes):
     return age, max(RELAIS if relais == 'MISS' else 10, VIE - age)
 
 
+def recevoir(adresse, delai):
+    """Un échange avec chess.com : le code de sa réponse, son contenu et sa fraîcheur. Dans un navigateur, web.py met le sien à la place."""
+    import ssl, urllib.error, urllib.request      # ici, et pas plus haut : longs à charger sur un téléphone, ils feraient attendre la page
+    try:
+        with urllib.request.urlopen(urllib.request.Request(adresse, headers=ENTETES), timeout=delai) as reponse:
+            corps = reponse.read()
+            return 200, gzip.decompress(corps) if reponse.headers.get('Content-Encoding') == 'gzip' else corps, fraicheur(reponse.headers)
+    except urllib.error.HTTPError as e:
+        return e.code, b'', (0, 0)
+    except (OSError, ValueError, EOFError, zlib.error, http.client.HTTPException) as e:
+        if isinstance(getattr(e, 'reason', e), ssl.SSLCertVerificationError):
+            raise Injoignable(CERTIFICATS) from e
+        raise Injoignable() from e
+
+
 def demander(chemin, delai=20, lire=json.loads):
     """La réponse de l'API. Son contenu est None si l'adresse n'existe pas (404)."""
-    import ssl, urllib.error, urllib.request      # ici, et pas plus haut : longs à charger sur un téléphone, ils feraient attendre la page
-    requete = urllib.request.Request(API + chemin, headers=ENTETES)
     for attente in ATTENTES + (None,):
-        try:
-            with urllib.request.urlopen(requete, timeout=delai) as reponse:
-                corps = reponse.read()
-                corps = gzip.decompress(corps) if reponse.headers.get('Content-Encoding') == 'gzip' else corps
-                return Reponse(lire(corps), *fraicheur(reponse.headers))
-        except urllib.error.HTTPError as e:
-            if e.code in (404, 410):
-                return Reponse(None, 0, RELAIS)
-            if e.code != 429 or attente is None:
+        code, corps, dates = recevoir(API + chemin, delai)
+        if code == 200:
+            try:
+                return Reponse(lire(corps), *dates)
+            except ValueError as e:
                 raise Injoignable() from e
-        except (OSError, ValueError, EOFError, zlib.error, http.client.HTTPException) as e:
-            if isinstance(getattr(e, 'reason', e), ssl.SSLCertVerificationError):
-                raise Injoignable(CERTIFICATS) from e
-            raise Injoignable() from e
+        if code in (404, 410):
+            return Reponse(None, 0, RELAIS)
+        if code != 429 or attente is None:
+            raise Injoignable()
         time.sleep(attente)
 
 

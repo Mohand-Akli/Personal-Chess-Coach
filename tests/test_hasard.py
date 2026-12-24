@@ -26,7 +26,7 @@ class Vie:
 
     def commencer(self):
         self.redemarrage()
-        with mock.patch('threading.Thread', lambda target, daemon: mock.Mock(start=target)):      # la première lecture se fait sur place
+        with mock.patch('threading.Thread', lambda target, args, daemon: mock.Mock(start=lambda: target(*args))):      # la première lecture se fait sur place
             self.coach.choisir('joueur')
 
     def page(self, motif):

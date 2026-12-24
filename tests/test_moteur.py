@@ -58,6 +58,69 @@ class Echelle(unittest.TestCase):
         self.assertEqual(valeurs, sorted(valeurs))
 
 
+class FausseEquipe:
+    """Des moteurs qui répondent l'effort demandé, sans réfléchir."""
+    ouvertes = []
+
+    def __init__(self, chemin, nombre):
+        if not chemin:
+            raise moteur.StockfishAbsent('Stockfish est introuvable.')
+        self.ouvertes.append(self)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *erreur):
+        self.ouvertes.remove(self)
+
+    def evaluer_tout(self, demandes, apres_chacune):
+        for _ in demandes:
+            apres_chacune()
+        return [effort for _, effort, _ in demandes]
+
+
+class Etapes(unittest.TestCase):
+    """Un long travail donne des positions à évaluer, reçoit leurs évaluations, et recommence jusqu'à son résultat."""
+
+    def setUp(self):
+        FausseEquipe.ouvertes = self.ouvertes = []
+        remplacement = mock.patch.object(moteur, 'Equipe', FausseEquipe)
+        remplacement.start()
+        self.addCleanup(remplacement.stop)
+        self.compte = mock.Mock()
+
+    def test_chaque_etape_recoit_ses_evaluations(self):
+        def travail():
+            self.assertEqual((yield [([], 10, 1), ([], 20, 1)], self.compte), [10, 20])
+            self.assertEqual(len(self.ouvertes), 1)
+            self.assertEqual((yield [([], 30, 1)], self.compte), [30])
+            self.assertEqual(len(self.ouvertes), 1)      # la même équipe sert jusqu'au bout
+            return 'fini'
+        self.assertEqual(moteur.mener(travail(), 'stockfish'), 'fini')
+        self.assertEqual((self.compte.call_count, self.ouvertes), (3, []))
+
+    def test_sans_position_stockfish_n_est_pas_lance(self):
+        def travail():
+            self.assertEqual((yield moteur.PAUSE), [])
+            self.assertEqual((yield [], self.compte), [])
+            return 'fini'
+        self.assertEqual(moteur.mener(travail(), None), 'fini')
+
+    def test_une_erreur_revient_au_travail_qui_decide_de_la_suite(self):
+        self.compte.side_effect = ZeroDivisionError
+        def travail(rattraper):
+            try:
+                yield [([], 10, 1)], self.compte
+            except rattraper:
+                yield moteur.PAUSE
+                return 'rattrapée'
+        self.assertEqual(moteur.mener(travail(ZeroDivisionError), 'stockfish'), 'rattrapée')
+        self.assertEqual(moteur.mener(travail(moteur.StockfishAbsent), None), 'rattrapée')
+        with self.assertRaises(ZeroDivisionError):
+            moteur.mener(travail(KeyError), 'stockfish')
+        self.assertEqual(self.ouvertes, [])
+
+
 @unittest.skipUnless(STOCKFISH, 'Stockfish n’est pas installé')
 class Dialogue(unittest.TestCase):
     def test_trouve_un_mat_en_un(self):
@@ -73,9 +136,16 @@ class Dialogue(unittest.TestCase):
             self.assertTrue(m.programme.stdin.closed and m.programme.stdout.closed)
             self.assertIsNotNone(m.programme.returncode)
 
+    def test_plusieurs_positions_a_la_fois(self):
+        compte = mock.Mock()
+        with moteur.Equipe(STOCKFISH, 2) as equipe:
+            r = equipe.evaluer_tout([('e2e4 e7e5 f1c4 b8c6 d1h5 g8f6'.split(), 5000, 1), ([], 5000, 2), ('f2f3 e7e5 g2g4'.split(), 5000, 1)], compte)
+        self.assertEqual([len(suites) for suites in r], [1, 2, 1])      # dans l'ordre des demandes
+        self.assertEqual((r[0][0]['pv'], r[2][0]['pv'], compte.call_count), (['h5f7'], ['d8h4'], 3))
+
     def test_analyse_une_partie_entiere(self):
         partie, etapes = FauxChessCom().ajouter(1, 1735689600), []
-        d = analyse.analyser(partie, 'Joueur', LIVRE, STOCKFISH, lambda fait, total: etapes.append(fait / total), noeuds=(5000, 20000), moteurs=2)
+        d = moteur.mener(analyse.analyser(partie, 'Joueur', LIVRE, lambda fait, total: etapes.append(fait / total), noeuds=(5000, 20000)), STOCKFISH)
         self.assertEqual(len(d['coups']), 33)
         self.assertEqual(d['coups'][-1]['etiquette'], 'excellent')      # l'échec et mat : le seul coup qui gagne
         self.assertEqual(etapes[-1], 1)

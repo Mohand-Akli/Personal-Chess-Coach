@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Essai du coach</title>
+<style>body { font: 16px system-ui; } iframe { width: 1000px; height: 700px; }</style>
+<p>Cette page se sert du coach comme un nouvel utilisateur. Le programme essayer.py affiche ce qu'elle voit.</p>
+<script type="module">
+const attendre = ms => new Promise(suite => setTimeout(suite, ms));
+const envoyer = (adresse, objet) => fetch(adresse, {method: 'POST', body: JSON.stringify(objet)});
+const anomalies = new Set();
+
+class Fenetre {
+  constructor() {
+    this.cadre = document.body.appendChild(document.createElement('iframe'));
+    this.cadre.src = '/Personal-Chess-Coach/';
+  }
+
+  $(selecteur) {
+    const page = this.cadre.contentWindow;
+    if (page && page.location.href !== 'about:blank' && !page.surveillee) {
+      page.surveillee = true;
+      page.addEventListener('error', e => anomalies.add(e.message));
+      page.addEventListener('unhandledrejection', e => anomalies.add(String(e.reason)));
+      page.addEventListener('securitypolicyviolation', e => anomalies.add(`interdit par la page : ${e.blockedURI}`));
+    }
+    return this.cadre.contentDocument?.querySelector(selecteur);
+  }
+
+  dit(selecteur) {
+    return this.$(selecteur)?.textContent.replace(/\s+/g, ' ').trim() ?? '';
+  }
+
+  async jusqua(verifier, delai = 40) {
+    const debut = Date.now();
+    while (Date.now() < debut + delai * 1000 && !this.dit('#info').includes('pas pu')) {
+      if (verifier()) return;
+      await attendre(50);
+    }
+    throw Error(`rien après ${Math.round((Date.now() - debut) / 1000)} secondes. La page dit : « ${this.dit('#info')} ${this.dit('#vue')} »`.slice(0, 600));
+  }
+
+  async recharger() {
+    const page = this.cadre.contentDocument;
+    page.location.hash = '';
+    page.location.reload();
+    while (this.cadre.contentDocument === page) await attendre(10);
+  }
+
+  inscrire(pseudo) {
+    this.$('[name=pseudo]').value = pseudo;
+    this.$('#vue form').requestSubmit();
+  }
+
+  parties() {
+    return this.cadre.contentDocument?.querySelectorAll('.ls [data-partie]').length;
+  }
+
+  fermer() {
+    this.cadre.remove();
+  }
+}
+
+async function etape(nom, faire) {
+  const debut = performance.now();
+  let echec;
+  try { await faire(); } catch (erreur) { echec = erreur.message; }
+  await envoyer('/recit', {etape: nom, secondes: (performance.now() - debut) / 1000, echec});
+  if (echec) throw Error(echec);      // la suite en dépend
+}
+
+// Ce qui garde le site sur l'appareil (sw.js) : sa version en service, et celle qui attend la fermeture des fenêtres.
+const gardien = () => navigator.serviceWorker.getRegistration('/Personal-Chess-Coach/');
+async function jusqua(verifier, delai = 40) {
+  for (const fin = Date.now() + delai * 1000; Date.now() < fin; await attendre(50)) if (await verifier()) return;
+  const g = await gardien();
+  throw Error(`rien après ${delai} secondes. Version en service : ${g?.active?.state}, qui attend : ${g?.waiting?.state}, qui s’installe : ${g?.installing?.state}`);
+}
+
+let f, autre;
+
+async function essayer() {
+  await etape('Première ouverture', async () => {
+    f = new Fenetre();
+    await f.jusqua(() => f.$('[name=pseudo]'), 60);
+  });
+  await etape('L’installation est proposée, une seule fois', async () => {
+    const navigateur = navigator.userAgent.match(/Firefox|Chrome|Safari/)[0];
+    // Un Chrome sans navigator.install() prévient la page, mais jamais dans un cadre comme ici : on le fait à sa place.
+    if (navigateur === 'Chrome' && !navigator.install) f.cadre.contentWindow.dispatchEvent(new Event('beforeinstallprompt'));
+    await f.jusqua(() => f.dit('#installer').includes({Firefox: 'Chrome ou Edge', Chrome: 'Installe le coach', Safari: 'Ajouter au Dock'}[navigateur]));
+    if (f.$('#poser').hidden !== (navigateur !== 'Chrome')) throw Error('le bouton « Installer » est de trop, ou manque');
+    f.$('#refuser').click();
+    await f.recharger();
+    await f.jusqua(() => f.$('[name=pseudo]'));
+    if (!f.$('#installer').hidden) throw Error('elle revient après un refus');
+  });
+  await etape('Sans réponse de chess.com, la page le dit', async () => {
+    await envoyer('/ordre', {panne: true});
+    f.inscrire('joueur');
+    await f.jusqua(() => f.dit('#refus').includes('Impossible de joindre chess.com'));
+    await envoyer('/ordre', {panne: false});
+  });
+  await etape('Un pseudo inconnu est refusé', async () => {
+    f.inscrire('inconnu');
+    await f.jusqua(() => f.dit('#refus').includes('inconnu'));
+  });
+  await etape('Les parties arrivent', async () => {
+    f.inscrire('joueur');
+    await f.jusqua(() => f.parties() === 4);
+  });
+  await etape('Stockfish analyse une partie', async () => {
+    f.$('[data-partie="1"]').click();
+    await f.jusqua(() => f.dit('#coups').includes('Td8#'), 90);
+  });
+  await etape('Tout est encore là après un rechargement', async () => {
+    await f.recharger();
+    await f.jusqua(() => f.parties() === 4 && f.dit('#p1').includes('Précision'));
+  });
+  await etape('Une nouvelle partie s’affiche', async () => {
+    await envoyer('/ordre', {partie: true});
+    await f.recharger();
+    await f.jusqua(() => f.parties() === 5);
+  });
+  await etape('Le coach s’ouvre sans connexion', async () => {
+    await envoyer('/ordre', {panne: true});
+    f.fermer();
+    f = new Fenetre();
+    await f.jusqua(() => f.parties() === 5);
+    await envoyer('/ordre', {panne: false});
+  });
+  await etape('Une seule fenêtre à la fois', async () => {
+    autre = new Fenetre();
+    await autre.jusqua(() => autre.parties() === 5);
+    await f.jusqua(() => f.dit('h1').includes('autre fenêtre'));
+    f.$('#ici').click();
+    await f.jusqua(() => f.parties() === 5);
+    await autre.jusqua(() => autre.dit('h1').includes('autre fenêtre'));
+    autre.fermer();
+  });
+  await etape('Une nouvelle version s’installe toute seule', async () => {
+    await envoyer('/ordre', {version: 1});
+    await f.recharger();
+    await jusqua(async () => (await gardien()).waiting);
+    f.fermer();
+    await attendre(1000);      // le temps que l'ancienne version cède la place
+    f = new Fenetre();
+    await f.jusqua(() => f.parties() === 5);
+    const versions = ['.marque', 'h1'].map(ou => f.dit(ou).includes('version 2') ? 2 : 1);      // un texte de index.html, un autre de parties.js
+    if (versions.includes(1)) throw Error(`version ${versions.join(' et ')}`);
+  });
+  await etape('Aucune erreur dans les pages', async () => {
+    if (anomalies.size) throw Error([...anomalies].join(' ; '));
+  });
+}
+
+// Safari n'a pas de profil à part : la page n'y laisse rien.
+async function nettoyer() {
+  f?.fermer();
+  autre?.fermer();
+  localStorage.clear();
+  await (await gardien())?.unregister();
+  await caches.delete('coach');
+  await Promise.all((await indexedDB.databases()).map(({name}) => new Promise(suite => {
+    Object.assign(indexedDB.deleteDatabase(name), {onsuccess: suite, onerror: suite, onblocked: suite});
+  })));
+}
+
+await essayer().catch(() => {});
+await nettoyer().catch(console.warn);
+await envoyer('/recit', {fin: navigator.userAgent});
+</script>
+</html>
