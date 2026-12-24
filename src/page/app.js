@@ -81,22 +81,29 @@ async function lireAdresse() {
 }
 
 /* ---- les nouvelles parties ---- */
+const PAUSE = 20000;      // entre deux recherches automatiques, en millisecondes
+let derniere = 0, rappel;
+
 async function actualiser(discret) {
+  if ($('#maj').disabled) return;
+  clearTimeout(rappel);
   const bouton = $('#maj'), avant = S.etat.disc;
   bouton.disabled = true;
   bouton.classList.add('va');
   info('Je demande tes nouvelles parties à chess.com…');
   try {
-    const {nouvelles} = await api('/api/actualiser', {});
+    const {nouvelles, attendue} = await api('/api/actualiser', {});
     await relire();
     if (nouvelles && !discret) {
       Object.assign(parties.liste, {cadence: null, resultat: 'tout'});
       aller('parties');
-    } else if (nouvelles) dessiner();
-    info(nouvelles ? nouveautes(nouvelles, avant) : discret ? '' : `Rien de nouveau sur chess.com. Ta dernière partie : ${quand(S.etat.liste[0].fin)}.`);
+    } else if (nouvelles) ['partie', 'reglages'].includes(S.vue) ? entete() : dessiner();
+    if (attendue) rappel = setTimeout(() => actualiser(true), 3 * PAUSE);
+    info(attendue ? 'Ta partie est finie, mais chess.com ne l’a pas encore publiée. Je la guette, elle s’affichera toute seule.' : nouvelles ? nouveautes(nouvelles, avant) : discret ? '' : `Rien de nouveau sur chess.com. Ta dernière partie : ${quand(S.etat.liste[0].fin)}.`);
   } catch (e) {
     info(e.message);
   } finally {
+    derniere = Date.now();
     bouton.disabled = false;
     bouton.classList.remove('va');
   }
@@ -227,6 +234,8 @@ addEventListener('resize', () => {
     if (S.vue === 'partie' && S.partie && $('#graphique')) { partie.graphique(); partie.montrerCoup(); }
   }, 120);
 });
+// Tu reviens sur la page après une partie : le coach va la chercher sans que tu cliques.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && pret() && Date.now() - derniere > PAUSE) actualiser(true); });
 addEventListener('popstate', () => lireAdresse());
 
 /* ---- le démarrage ---- */
