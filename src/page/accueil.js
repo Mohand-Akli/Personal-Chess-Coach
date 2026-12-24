@@ -1,5 +1,5 @@
 // L'accueil d'un nouveau joueur, la première lecture de ses parties, les réglages et l'aide pour installer Stockfish.
-import {$, S, api, poser, propre, relire} from './commun.js';
+import {$, S, api, poser, propre, relire, telephone} from './commun.js';
 
 const formulaire = (pseudo, exclus, bouton) => `
   <form class="form" id="joueur">
@@ -15,10 +15,14 @@ const formulaire = (pseudo, exclus, bouton) => `
 export function accueil() {
   poser($('#vue'), `<div class="wrap etroit">
     <h1>Bienvenue</h1>
-    <p>Donne ton pseudo chess.com. Le coach lit tes parties publiques, Stockfish cherche tes erreurs, et tout reste sur ton ordinateur. Aucun mot de passe n’est demandé.</p>
+    <p>Donne ton pseudo chess.com. Le coach lit tes parties publiques, Stockfish cherche tes erreurs, et tout reste sur ton ${telephone() ? 'téléphone' : 'ordinateur'}. Aucun mot de passe n’est demandé.</p>
     ${formulaire('', [], 'Commencer')}</div>`);
   $('#pseudo').focus();
 }
+
+// Stockfish est sous licence GPL : on dit qui l'a fait, où est sa licence et où est son code.
+const FOURNI = `Stockfish 17.1 est fourni avec l’application. C’est un logiciel libre : voici <a href="/licences.txt">les licences</a>
+  et <a href="https://github.com/official-stockfish/Stockfish/tree/sf_17.1" target="_blank" rel="noopener">son code source</a>.`;
 
 export function reglages() {
   const e = S.etat;
@@ -26,8 +30,9 @@ export function reglages() {
     <h1>Réglages</h1>
     ${formulaire(e.pseudo, e.exclus, 'Enregistrer')}
     <div class="bx"><h2>Où sont tes données ?</h2>
-      <p>Dans le dossier « donnees » du coach, sur ton ordinateur. Chaque joueur a son propre dossier : tu peux changer de pseudo, puis revenir, sans rien perdre.</p></div>
-    <div class="bx"><h2>Stockfish</h2><p>${e.stockfish ? 'Installé. Le coach peut analyser tes parties.' : 'Introuvable pour l’instant. L’aide est en haut de la page.'}</p></div></div>`);
+      <p>${telephone() ? 'Dans l’application, sur ton téléphone. Si tu la désinstalles, elles s’effacent.' : 'Dans le dossier « donnees » du coach, sur ton ordinateur.'}
+        Chaque joueur a ses propres données : tu peux changer de pseudo, puis revenir, sans rien perdre.</p></div>
+    <div class="bx"><h2>Stockfish</h2><p>${telephone() ? FOURNI : e.stockfish ? 'Installé. Le coach peut analyser tes parties.' : 'Introuvable pour l’instant. L’aide est en haut de la page.'}</p></div></div>`);
 }
 
 export async function envoyer(form) {
@@ -63,6 +68,7 @@ export function lecture() {
 }
 
 const INSTALLER = {
+  android: '<p>Il est pourtant fourni avec l’application : réinstalle-la.</p>',
   mac: '<p>Sur Mac, avec <a href="https://brew.sh/fr" target="_blank" rel="noopener">Homebrew</a>, tape dans le Terminal :</p><pre>brew install stockfish</pre>',
   linux: '<p>Sur Ubuntu ou Debian, tape dans un terminal :</p><pre>sudo apt install stockfish</pre>',
   windows: `<p>Télécharge la version Windows sur <a href="https://stockfishchess.org/download/" target="_blank" rel="noopener">stockfishchess.org</a>,

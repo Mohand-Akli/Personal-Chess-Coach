@@ -1,0 +1,99 @@
+plugins {
+    id 'com.android.application'
+    id 'com.chaquo.python'
+}
+
+// Ta clé de signature, si tu publies l'application : android/signature.properties, jamais dans le dépôt.
+def signature = new Properties()
+def fichierDeSignature = rootProject.file('signature.properties')
+if (fichierDeSignature.exists()) fichierDeSignature.withReader('UTF-8') { signature.load(it) }
+
+android {
+    namespace = 'io.github.mohandakli.coach'
+    compileSdk = 37
+    buildToolsVersion = '36.1.0'
+    enableKotlin = false      // l'application est écrite en Java
+
+    defaultConfig {
+        applicationId = 'io.github.mohandakli.coach'
+        minSdk = 26      // Android 8
+        targetSdk = 36
+        versionCode = 1
+        versionName = '1.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    signingConfigs {
+        if (signature) {
+            publication {
+                storeFile = rootProject.file(signature.fichier)
+                storePassword = signature.motDePasse
+                keyAlias = signature.nom
+                keyPassword = signature.motDePasse
+            }
+        }
+    }
+    buildTypes {
+        release { signingConfig = signature ? signingConfigs.publication : signingConfigs.debug }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true      // Android n'exécute un programme que s'il est posé sur le disque à l'installation
+            keepDebugSymbols += '**/libstockfish.so'      // on le garde tel que ses auteurs l'ont publié
+        }
+    }
+}
+
+// Le coach lui-même : le même code Python et la même page que sur un ordinateur.
+def coach = tasks.register('copierLeCoach', Sync) {
+    from('../../src') { into 'src'; exclude '**/__pycache__' }
+    from('../licences.txt') { into 'src/page' }
+    into layout.buildDirectory.dir('coach')
+}
+
+chaquopy {
+    defaultConfig { version = '3.14' }
+    sourceSets { main { srcDirs = [layout.buildDirectory.dir('coach').get().asFile.path] } }
+}
+tasks.configureEach { if (name ==~ /merge.*PythonSources/) dependsOn coach }
+
+/** Le Stockfish officiel pour Android, téléchargé une fois et contrôlé avec son empreinte. */
+abstract class PrendreStockfish extends DefaultTask {
+    @Input abstract Property<String> getAdresse()
+    @Input abstract Property<String> getEmpreinte()
+    @Internal abstract RegularFileProperty getArchive()
+    @OutputDirectory abstract DirectoryProperty getSortie()
+    @Inject abstract ArchiveOperations getArchives()
+
+    private static String empreinteDe(File f) {
+        def calcul = java.security.MessageDigest.getInstance('SHA-256')
+        f.eachByte(1 << 16) { bloc, taille -> calcul.update(bloc, 0, taille) }
+        return calcul.digest().encodeHex().toString()
+    }
+
+    @TaskAction void prendre() {
+        File f = archive.get().asFile
+        if (!f.exists() || empreinteDe(f) != empreinte.get()) {
+            f.parentFile.mkdirs()
+            new URI(adresse.get()).toURL().withInputStream { flux -> f.withOutputStream { it << flux } }
+            if (empreinteDe(f) != empreinte.get()) throw new GradleException("Le Stockfish reçu n'est pas celui attendu : ${adresse.get()}")
+        }
+        File programme = archives.tarTree(f).matching { include 'stockfish/stockfish-android-*' }.singleFile
+        File cible = sortie.file('arm64-v8a/libstockfish.so').get().asFile      // Android n'installe que des fichiers nommés lib….so
+        cible.parentFile.mkdirs()
+        cible.bytes = programme.bytes
+    }
+}
+
+def stockfish = tasks.register('prendreStockfish', PrendreStockfish) {
+    adresse = 'https://github.com/official-stockfish/Stockfish/releases/download/sf_17.1/stockfish-android-armv8.tar'
+    empreinte = '634d8e7af7f776e641d909b49fa52e7f88e8ec3f18c0535ee63d564bf246ebcd'
+    archive = rootProject.layout.projectDirectory.file('.gradle/stockfish-17.1-android-armv8.tar')
+}
+
+androidComponents {
+    onVariants(selector().all()) { it.sources.jniLibs.addGeneratedSourceDirectory(stockfish) { it.sortie } }
+}

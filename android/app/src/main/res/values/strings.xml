@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nom">Coach échecs</string>
+    <string name="panne">Le coach n’a pas pu démarrer. Ferme l’application, puis rouvre-la.\n\n%1$s</string>
+    <string name="page_ancienne">L’outil d’Android qui affiche la page est trop ancien (version %1$s). Mets-le à jour dans le Play Store, puis rouvre l’application.</string>
+    <string name="mettre_a_jour">Ouvrir le Play Store</string>
+    <string name="canal">Analyses</string>
+    <string name="analyse_titre">Stockfish analyse tes parties</string>
+    <string name="analyse_une">Encore un instant.</string>
+    <string name="analyse_plusieurs">Partie %1$d sur %2$d</string>
+    <plurals name="analyses_finies">
+        <item quantity="one">%1$d partie analysée</item>
+        <item quantity="other">%1$d parties analysées</item>
+    </plurals>
+    <string name="arreter">Arrêter</string>
+</resources>

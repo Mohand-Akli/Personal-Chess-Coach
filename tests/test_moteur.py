@@ -1,4 +1,5 @@
-"""Le dialogue avec Stockfish. Ces tests sont sautés s'il n'est pas installé."""
+"""Le dialogue avec Stockfish. Les tests qui en ont besoin sont sautés s'il n'est pas installé."""
+import io
 import os
 import sys
 import tempfile
@@ -26,6 +27,35 @@ class Recherche(unittest.TestCase):
     def test_sans_stockfish(self):
         with self.assertRaises(moteur.StockfishAbsent):
             moteur.Equipe(None, 1)
+
+
+class Echelle(unittest.TestCase):
+    """Les formules d'analyse.py sont réglées sur Stockfish 19. À avantage égal, Stockfish 17 donne des évaluations plus petites."""
+
+    def evaluer(self, nom, *scores):
+        """Ce que rend un faux Stockfish qui porte ce nom et répond ces évaluations."""
+        infos = ['info depth 9 multipv %d score %s nodes 100 pv e2e4 e7e5' % (k + 1, s) for k, s in enumerate(scores)]
+        reponses = io.StringIO('\n'.join(['id name ' + nom, 'id author X', 'uciok', 'readyok'] + infos + ['bestmove e2e4']) + '\n')
+        with mock.patch('subprocess.Popen', return_value=mock.Mock(stdout=reponses)):
+            return [(s['t'], s['v']) for s in moteur.Moteur('stockfish').evaluer([], 100, len(scores))]
+
+    def test_stockfish_17_est_ramene_a_l_echelle_du_19(self):
+        for nom in ('Stockfish 17', 'Stockfish 17.1'):
+            with self.subTest(nom=nom):
+                self.assertEqual(self.evaluer(nom, 'cp 400', 'cp 200', 'cp 100', 'cp 0', 'cp -100', 'cp -400'),
+                                 [('cp', 540), ('cp', 235), ('cp', 100), ('cp', 0), ('cp', -100), ('cp', -540)])
+
+    def test_un_mat_reste_un_mat(self):
+        self.assertEqual(self.evaluer('Stockfish 17.1', 'mate 400', 'mate -3'), [('mate', 400), ('mate', -3)])
+
+    def test_les_autres_versions_ne_changent_pas(self):
+        for nom in ('Stockfish 19', 'Stockfish 16.1', 'Stockfish 170', 'Stockfish dev-20261117-abc', ''):
+            with self.subTest(nom=nom):
+                self.assertEqual(self.evaluer(nom, 'cp 400', 'cp -400'), [('cp', 400), ('cp', -400)])
+
+    def test_un_plus_grand_avantage_le_reste(self):
+        valeurs = [moteur.comme_stockfish_19(v) for v in range(-1500, 1501)]
+        self.assertEqual(valeurs, sorted(valeurs))
 
 
 @unittest.skipUnless(STOCKFISH, 'Stockfish n’est pas installé')

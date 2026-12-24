@@ -8,6 +8,9 @@ export const S = {
   tache: {file: [], faites: 0},   // les analyses en cours (/api/tache)
 };
 
+// Le coach tourne sur un ordinateur, ou dans l'application Android : quelques textes changent.
+export const telephone = () => S.etat?.systeme === 'android';
+
 export const $ = (selecteur, racine = document) => racine.querySelector(selecteur);
 export const $$ = (selecteur, racine = document) => [...racine.querySelectorAll(selecteur)];
 
@@ -88,7 +91,7 @@ export async function api(adresse, demande) {
   try {
     reponse = await fetch(adresse, options);
   } catch {
-    throw Error('Le coach est arrêté. Relance-le, puis recharge la page.');
+    throw Error(`Le coach est arrêté. ${telephone() ? 'Ferme l’application, puis rouvre-la.' : 'Relance-le, puis recharge la page.'}`);
   }
   const donnees = JSON.parse(typographie(await reponse.text()));
   if (!reponse.ok) throw Error(donnees.erreur || 'Le coach ne répond pas.');
@@ -117,13 +120,17 @@ export const barres = (lignes, unite = '', decimales = 0, maximum = Math.max(...
     <div class="br${forte ? ' hot' : ''}"><b>${nom}</b><span class="num">${nombre(valeur, decimales)}${valeur == null ? '' : unite}</span>
       <i style="width:${Math.max(1.5, 100 * (valeur || 0) / maximum)}%"></i></div>`).join('')}</div>`;
 
+// Le temps que prennent une vingtaine d'analyses.
+export const patience = () => telephone() ? 'Compte de cinq à vingt minutes, selon ton téléphone. Tu peux éteindre l’écran, ça continue.'
+  : 'Compte quelques minutes. Tu peux continuer à naviguer pendant ce temps.';
+
 // Quand trop peu de parties sont analysées dans une cadence : le bouton pour en analyser vingt d'un coup.
 export function proposerAnalyses(cadence, d) {
   if (d.n >= 10 || !d.a_analyser || !S.etat.stockfish) return '';
   const deja = d.n ? `Stockfish n’a analysé que ${pluriel(d.n, 'partie')} ici : les chiffres seront plus sûrs avec une vingtaine.`
     : `Stockfish n’a encore analysé aucune de tes ${parties(cadence)}.`;
   return `<div class="boite"><h2>${d.n ? 'Encore peu de parties analysées' : 'Rien d’analysé pour l’instant'}</h2>
-    <p>${deja} Compte quelques minutes. Tu peux continuer à naviguer pendant ce temps.</p>
+    <p>${deja} ${patience()}</p>
     <div>${boutonAnalyses(cadence, d.a_analyser > 1 ? `mes ${d.a_analyser} dernières ${parties(cadence)}` : 'ma dernière partie')}</div></div>`;
 }
 

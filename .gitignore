@@ -6,3 +6,12 @@
 
 __pycache__/
 .DS_Store
+
+# Application Android : ce qui se construit, et ta clé de signature
+/android/**/build/
+/android/.gradle/
+/android/.kotlin/
+/android/local.properties
+/android/signature.properties
+*.p12
+*.jks

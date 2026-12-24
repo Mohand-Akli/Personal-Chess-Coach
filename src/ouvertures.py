@@ -1,4 +1,5 @@
 """Le livre des ouvertures : les débuts de partie connus, avec leur nom français."""
+import functools
 import os
 import re
 
@@ -60,15 +61,22 @@ class Livre:
 
     def noms_en_route(self, sans):
         """Le nom français de l'ouverture après chaque demi-coup : le plus précis connu jusque-là, ou None."""
-        p, nom, noms = Position(), None, []
-        for san in sans:
+        noms = []
+        for n in range(1, len(sans) + 1):
             try:
-                p = p.jouer(p.lire_san(san))
+                noms.append(self._apres(tuple(sans[:n]))[1])
             except ValueError:
                 break
-            nom = self.noms.get(p.cle(), nom)
-            noms.append(nom)
         return noms
+
+    @functools.lru_cache(4096)      # tes parties commencent souvent de la même façon : on ne rejoue pas ce qu'on a déjà vu
+    def _apres(self, coups):
+        """La position et le nom de l'ouverture après ces coups."""
+        if not coups:
+            return Position(), None
+        p, nom = self._apres(coups[:-1])
+        p = p.jouer(p.lire_san(coups[-1]))
+        return p, self.noms.get(p.cle(), nom)
 
     def nom(self, sans):
         return (self.noms_en_route(sans) or [None])[-1]

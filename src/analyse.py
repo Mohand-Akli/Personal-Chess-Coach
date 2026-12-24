@@ -8,7 +8,6 @@ import math
 import re
 import statistics
 import threading
-from concurrent.futures import ThreadPoolExecutor
 
 from . import chesscom, explications
 from .echecs import VALEURS, Position, case, lire_pgn, nom_case
@@ -69,6 +68,7 @@ def analyser(partie, pseudo, livre, stockfish, progres=lambda fait, total: None,
     avance = {'fait': 0, 'total': int(n * 1.35)}
     verrou = threading.Lock()
 
+    from concurrent.futures import ThreadPoolExecutor      # long à charger, et inutile tant que rien n'est à analyser
     with Equipe(stockfish, min(moteurs, n)) as equipe:
         def evaluer(k, effort, variantes):
             p = positions[k]

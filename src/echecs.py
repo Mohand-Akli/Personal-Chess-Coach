@@ -53,6 +53,7 @@ ROI = _sauts([(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -
 FOU = _lignes([(1, 1), (1, -1), (-1, 1), (-1, -1)])
 TOUR = _lignes([(1, 0), (-1, 0), (0, 1), (0, -1)])
 DAME = [f + t for f, t in zip(FOU, TOUR)]
+SAN = re.compile(r'([NBRQK]?)([a-h]?)([1-8]?)x?([a-h][1-8])')
 
 
 class Position:
@@ -93,7 +94,7 @@ class Position:
 
     def cle(self):
         """La position sans les compteurs : deux ordres de coups différents donnent la même clé."""
-        return ' '.join(self.fen().split()[:3])
+        return ''.join(self.cases) + ('w' if self.blancs else 'b') + self.roques
 
     # ---- attaques et échecs
     def attaquants(self, c, blancs):
@@ -122,12 +123,11 @@ class Position:
         return bool(self.attaquants(self.roi(self.blancs), not self.blancs))
 
     # ---- coups
-    def _pseudo_legaux(self):
-        """Tous les coups du camp au trait, sans vérifier que son roi reste à l'abri."""
+    def _pseudo_legaux(self, seulement=None):
+        """Tous les coups du camp au trait, ou d'une seule sorte de pièce, sans vérifier que son roi reste à l'abri."""
         cases, blancs, coups = self.cases, self.blancs, []
-        for s in range(64):
-            piece = cases[s]
-            if piece == '.' or piece.isupper() != blancs:
+        for s, piece in enumerate(cases):
+            if piece == '.' or piece.isupper() != blancs or seulement and piece != seulement:
                 continue
             genre = piece.upper()
             if genre == 'P':
@@ -229,7 +229,7 @@ class Position:
             prise = (s & 7) != (t & 7)
             texte = (nom_case(s)[0] + 'x' if prise else '') + nom_case(t) + ('=' + promotion.upper() if promotion else '')
         else:
-            jumelles = [c[0] for c in self._pseudo_legaux() if c[1] == t and c[0] != s and self.cases[c[0]] == piece and self._legal(c)]
+            jumelles = [c[0] for c in self._pseudo_legaux(piece) if c[1] == t and c[0] != s and self._legal(c)]
             precision = ''
             if jumelles:      # deux pièces identiques peuvent venir là : on précise laquelle
                 if all((j & 7) != (s & 7) for j in jumelles):
@@ -245,7 +245,7 @@ class Position:
 
     def lire_san(self, san):
         """'Nbxd7+' -> le coup correspondant. ValueError s'il est illisible, illégal ou ambigu."""
-        texte = re.sub(r'[+#!?]+$', '', san)
+        texte = san.rstrip('+#!?')
         if texte in ('O-O', 'O-O-O'):
             base = 0 if self.blancs else 56
             coup = (base + 4, base + 6 if texte == 'O-O' else base + 2, None)
@@ -253,14 +253,14 @@ class Position:
                 raise ValueError('roque illégal : ' + self.fen())
             return coup
         texte, _, promotion = texte.partition('=')
-        lu = re.fullmatch(r'([NBRQK]?)([a-h]?)([1-8]?)x?([a-h][1-8])', texte)
+        lu = SAN.fullmatch(texte)
         if not lu:
             raise ValueError('coup illisible : ' + san)
         genre, colonne, rangee, arrivee = lu.groups()
         piece, t = genre or 'P', case(arrivee)
         piece = piece if self.blancs else piece.lower()
-        possibles = [c for c in self._pseudo_legaux()
-                     if c[1] == t and self.cases[c[0]] == piece and c[2] == (promotion.lower() or None)
+        possibles = [c for c in self._pseudo_legaux(piece)
+                     if c[1] == t and c[2] == (promotion.lower() or None)
                      and colonne in ('', nom_case(c[0])[0]) and rangee in ('', nom_case(c[0])[1]) and self._legal(c)]
         if len(possibles) != 1:
             raise ValueError('coup illégal ou ambigu : %s dans %s' % (san, self.fen()))
