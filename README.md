@@ -32,7 +32,7 @@ On a computer:
 - A recent web browser
 
 ## Key Features
-- **Game Import:** Read every bullet, blitz and rapid game of a player from the public chess.com API, then fetch the new ones with one button (`chesscom.py`).
+- **Game Import:** Read every bullet, blitz and rapid game of a player from the public chess.com API. After that, come back to the page when a game ends: it appears by itself, most of the time within seconds (`chesscom.py`, `guet.py`).
 - **Game Review:** Evaluate each position with Stockfish and give each move one of the 11 chess.com labels, from *Brilliant* to *Blunder*, with an evaluation graph, an accuracy score and the best move as an arrow (`analyse.py`, `moteur.py`).
 - **Plain-Language Explanations:** Say why a move is a mistake, what the opponent could answer and which question would have avoided it (`explications.py`).
 - **Three Separate Reports:** Follow your rating, win rate, accuracy, clock and serious mistakes in bullet, blitz and rapid, never mixed together (`stats.py`).
@@ -63,6 +63,7 @@ On a computer:
 │   ├── conseils.py        # Automatic advice
 │   ├── echecs.py          # Rules of chess, FEN, SAN and PGN
 │   ├── explications.py    # Sentences that explain each move
+│   ├── guet.py            # When to ask chess.com for new games
 │   ├── moteur.py          # Finds Stockfish and talks to it
 │   ├── ouvertures.py      # Opening book
 │   ├── ouvertures.txt     # Opening lines and names
@@ -140,6 +141,7 @@ python3 -m unittest
 
 ## Notes
 - **Python from python.org on macOS:** If the coach cannot find the certificates needed to reach chess.com, open the Python folder in Applications and run `Install Certificates.command`.
+- **New games:** chess.com publishes a finished game within seconds, but then repeats the same answer for 30 minutes to whoever asks again. So the coach asks as rarely as it can, and has two looks at your games per half hour. When both are used, it tells you at what time your new game will appear. To see it at once, type your opponent's username.
 - **Language:** The interface, the advice and the code comments are in French.
 - **Privacy:** Your games, settings and analyses stay on your computer, in the `donnees` folder, or inside the app on your phone. The coach only contacts chess.com, for public games and profile pictures, and Google Fonts, for the two fonts of the page. The page cannot be reached from another device.
 - **Estimates:** chess.com does not publish its accuracy formula. The one used here was tuned on 209 games with official figures, and is about 4 points away from them on average. The labels follow the [rules published by chess.com](https://support.chess.com/en/articles/8572705-how-are-moves-classified-what-is-a-blunder-or-brilliant-etc), but some moves may get a different one. When a game has already been reviewed on chess.com, the coach shows the official accuracy. These settings are made for Stockfish 19: the evaluations of Stockfish 17, the version inside the Android app, are first converted to the same scale.

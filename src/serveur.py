@@ -109,8 +109,8 @@ class Reponse(BaseHTTPRequestHandler):
             demande = json.loads(self.contenu or b'{}')
         except ValueError:
             return self.envoyer({'erreur': 'Demande illisible.'}, code=400)
-        action = {'/api/joueur': self.joueur, '/api/lire': self.lire, '/api/actualiser': self.actualiser, '/api/analyser': self.analyser,
-                  '/api/arreter': self.arreter, '/api/stockfish': self.stockfish}.get(self.path)
+        action = {'/api/joueur': self.joueur, '/api/lire': self.lire, '/api/actualiser': self.actualiser, '/api/contre': self.contre,
+                  '/api/analyser': self.analyser, '/api/arreter': self.arreter, '/api/stockfish': self.stockfish}.get(self.path)
         if not action or not isinstance(demande, dict):
             return self.envoyer({'erreur': 'Introuvable.'}, code=404)
         self.envoyer(action(demande))
@@ -126,7 +126,10 @@ class Reponse(BaseHTTPRequestHandler):
         return {}
 
     def actualiser(self, q):
-        return {'nouvelles': self.coach.actualiser(), 'attendue': self.coach.attendue}
+        return self.coach.actualiser(q.get('motif', 'clic'))
+
+    def contre(self, q):
+        return {'nouvelles': self.coach.contre(q.get('pseudo'))}
 
     def analyser(self, q):
         if 'id' in q:

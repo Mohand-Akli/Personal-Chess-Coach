@@ -2,8 +2,9 @@
 import copy
 import json
 import os
+import time
 
-from src import analyse
+from src import analyse, chesscom
 from src.ouvertures import Livre
 
 LIVRE = Livre()
@@ -40,23 +41,22 @@ def ligne(numero, elo, cadence='blitz', resultat='V', **autres):
 
 
 class FauxChessCom:
-    """Remplace le module chesscom : un joueur, des parties, et des pannes à la demande."""
+    """Remplace le module chesscom : un joueur, des parties et des pannes à la demande. Comme le vrai, il met quelques secondes à publier une partie,
+    puis redonne la même réponse pendant une demi-heure à qui redemande la même adresse."""
 
     def __init__(self):
         self.parties_du_mois = {}
         self.pannes = 0
-        self.en_retard = set()      # parties finies que la liste du mois ne montre pas encore
+        self.gardees = {}      # adresse -> (heure, réponse)
         self.demandes = []
 
     def ajouter(self, numero, fin, blancs='Joueur', noirs='Adversaire', gagnant='white', genre='blitz', elo=800, classee=True, coups=OPERA):
-        import datetime
-        d = datetime.datetime.fromtimestamp(fin, datetime.timezone.utc)
         perdant = 'black' if gagnant == 'white' else 'white'
         g = {'url': 'https://www.chess.com/game/live/%d' % numero, 'pgn': '[Event "Live Chess"]\n\n' + coups, 'time_control': {'blitz': '180', 'bullet': '60', 'rapid': '600'}[genre],
              'end_time': fin, 'rated': classee, 'time_class': genre, 'rules': 'chess', 'eco': 'https://www.chess.com/openings/Philidor-Defense',
              'white': {'username': blancs, 'rating': elo}, 'black': {'username': noirs, 'rating': elo}}
         g[gagnant]['result'], g[perdant]['result'] = 'win', 'checkmated'
-        self.parties_du_mois.setdefault((d.year, d.month), []).append(g)
+        self.parties_du_mois.setdefault(chesscom.mois_de(fin), []).append(g)
         return g
 
     def profil(self, pseudo):
@@ -69,21 +69,28 @@ class FauxChessCom:
         return sorted(self.parties_du_mois)
 
     def parties(self, pseudo, annee, mois):
-        self.demandes.append('%d-%02d' % (annee, mois))
-        if self.pannes:
-            self.pannes -= 1
-            from src.chesscom import Injoignable
-            raise Injoignable()
-        return self._de(pseudo, [g for g in self.parties_du_mois.get((annee, mois), []) if g['url'].split('/')[-1] not in self.en_retard])
+        return self._servir('%s %d-%02d' % (pseudo.lower(), annee, mois), lambda: self._publiees(pseudo, (annee, mois)))
 
-    def _de(self, pseudo, parties):
-        return copy.deepcopy([g for g in parties if pseudo.lower() in (g['white']['username'].lower(), g['black']['username'].lower())])
+    def parties_pgn(self, pseudo, annee, mois):
+        """La même liste, gardée à part. L'identifiant n'est pas le même, et il manque deux informations."""
+        return self._servir('%s %d-%02d pgn' % (pseudo.lower(), annee, mois), lambda: [
+            dict({c: v for c, v in g.items() if c != 'accuracies'}, rated=None, url=g['url'].replace('live/', 'live/pgn-')) for g in self._publiees(pseudo, (annee, mois))])
 
     def dernieres_classees(self, pseudo):
-        self.demandes.append('elo')
-        toutes = self._de(pseudo, [g for mois in self.parties_du_mois.values() for g in mois if g['rated']])
-        return {c: max(g['end_time'] for g in toutes if g['time_class'] == c) for c in {g['time_class'] for g in toutes}}
+        return self._servir(pseudo.lower() + ' elo', lambda: {chesscom.CADENCES[g['time_class']]: g['end_time'] for g in
+                                                              sorted(self._publiees(pseudo), key=lambda g: g['end_time']) if g['rated']})
 
-    def directes(self, pseudo, controle):
-        self.demandes.append('direct ' + controle)
-        return self._de(pseudo, [g for mois in self.parties_du_mois.values() for g in mois if g['time_control'] == controle])
+    def _publiees(self, pseudo, mois=None):
+        toutes = [g for m, parties in self.parties_du_mois.items() for g in parties if mois in (None, m)]
+        return [g for g in toutes if g['end_time'] <= time.time() - 4 and pseudo.lower() in (g['white']['username'].lower(), g['black']['username'].lower())]
+
+    def _servir(self, adresse, preparer):
+        self.demandes.append(adresse)
+        if self.pannes:
+            self.pannes -= 1
+            raise chesscom.Injoignable()
+        maintenant = time.time()
+        heure, reponse = self.gardees.get(adresse, (0, None))
+        if maintenant - heure >= chesscom.VIE:
+            heure, reponse = self.gardees[adresse] = maintenant, preparer()
+        return chesscom.Reponse(copy.deepcopy(reponse), maintenant - heure, heure + chesscom.VIE - maintenant)

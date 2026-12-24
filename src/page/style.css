@@ -141,6 +141,9 @@ nav { position: sticky; top: 0; z-index: 6; border-block: 1px solid var(--trait)
 .form input { width: 100%; min-height: 48px; padding: 10px 14px; border: 2px solid var(--trait); border-radius: 8px; background: var(--nuit); color: inherit; font: inherit; }
 .form input:focus { border-color: var(--cyan); outline: 0; }
 .form div { margin-top: 8px; }
+.form .rang { display: flex; gap: 8px; margin-top: 4px; }
+.rang input { flex: 0 1 320px; }
+.rang button { flex: none; }
 
 /* ---- échiquier ---- */
 .bd { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: 4px; user-select: none; }

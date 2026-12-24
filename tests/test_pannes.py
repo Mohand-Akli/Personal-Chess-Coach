@@ -1,4 +1,5 @@
 """Les pannes et les données inattendues : le coach doit continuer, ou dire clairement ce qui ne va pas."""
+import calendar
 import contextlib
 import gzip
 import http.client
@@ -15,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
 from src import analyse, chesscom, serveur, stats
+from src.echecs import lire_pgn
 from src.suivi import Coach
 
 from .outils import JOUR, LIVRE, fiche
@@ -24,11 +26,12 @@ FINALE = '[Event "Live Chess"]\n[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/4P3/4K3 w - - 0
 
 
 class DonneesDeChessCom(AvecUnCoach):
-    def test_une_position_de_depart_speciale_est_laissee_de_cote(self):
+    def test_les_parties_a_laisser_de_cote(self):
         normale = self.client.ajouter(10, self.maintenant)
-        speciale = dict(normale, pgn=FINALE)
-        with mock.patch.object(chesscom, 'demander', return_value={'games': [normale, speciale]}):
-            self.assertEqual(chesscom.parties('joueur', 2025, 1), [normale])
+        speciale = dict(normale, pgn=FINALE)      # une autre position de départ
+        annulee = dict(normale, white=dict(normale['white'], result='aborted'), black=dict(normale['black'], result='aborted'))      # personne n'a gagné ni perdu
+        with mock.patch.object(chesscom, 'demander', return_value=chesscom.Reponse({'games': [normale, speciale, annulee]}, 0, 0)):
+            self.assertEqual(chesscom.parties('joueur', 2025, 1).contenu, [normale])
 
     def test_un_coup_injouable_ne_bloque_pas_la_page(self):
         for numero in range(20, 26):
@@ -47,8 +50,9 @@ class DonneesDeChessCom(AvecUnCoach):
         self.client.ajouter(1, self.maintenant - 5 * 365 * JOUR)
         self.inscrire()
         self.client.ajouter(2, self.maintenant)
+        self.passer(10)
         self.client.demandes.clear()
-        self.assertEqual(self.coach.actualiser(), 1)
+        self.assertEqual(self.chercher(), (['2'], 'a_jour'))
         self.assertLessEqual(len(self.client.demandes), 3)
 
     def test_une_partie_jamais_analysable_laisse_passer_les_plus_anciennes(self):
@@ -129,14 +133,86 @@ class ReponseCompressee(unittest.TestCase):
             reponse.__enter__.return_value = reponse
             reponse.read.return_value = corps
             with self.subTest(entetes=entetes), mock.patch('urllib.request.urlopen', return_value=reponse):
-                self.assertEqual(chesscom.demander('joueur'), {'a': 1})
+                self.assertEqual(chesscom.demander('joueur').contenu, {'a': 1})
 
-    def test_adresses_directes(self):
-        with mock.patch.object(chesscom, 'demander', return_value=None) as demander:
-            self.assertEqual(chesscom.directes('Joueur', '180+2'), [])
-            self.assertEqual(chesscom.directes('Joueur', '600'), [])
-            self.assertEqual(chesscom.directes('Joueur', '1/86400'), [])
-        self.assertEqual([a[0][0] for a in demander.call_args_list], ['joueur/games/live/180/2', 'joueur/games/live/600/0'])
+    def test_une_page_web_a_la_place_de_la_liste(self):
+        for corps in (b'<!DOCTYPE html><title>Just a moment...</title>', b'\xff\xfe'):
+            reponse = mock.MagicMock(headers={})
+            reponse.__enter__.return_value = reponse
+            reponse.read.return_value = corps
+            with self.subTest(corps=corps), mock.patch('urllib.request.urlopen', return_value=reponse), self.assertRaises(chesscom.Injoignable):
+                chesscom.parties_pgn('joueur', 2026, 12)      # sinon, le coach se croirait à jour
+
+    def test_un_joueur_inconnu(self):
+        with mock.patch('urllib.request.urlopen', side_effect=urllib.error.HTTPError('', 404, '', {}, None)):
+            self.assertIsNone(chesscom.profil('joueur'))
+            self.assertEqual((chesscom.parties('joueur', 2026, 12).contenu, chesscom.parties_pgn('joueur', 2026, 12).contenu), ([], []))
+            self.assertEqual(chesscom.dernieres_classees('joueur').contenu, {})
+
+
+class CopiesDeChessCom(unittest.TestCase):
+    """Ce que disent les en-têtes, tels que chess.com les envoyait le 24 décembre 2026."""
+
+    def test_age_d_une_reponse(self):
+        for etat, relais, age, attendu in (
+                ('MISS', 'MISS', None, (0, 1800)), ('EXPIRED', 'BYPASS', None, (0, 1800)), ('REVALIDATED', 'MISS', None, (0, 1800)),
+                ('HIT', 'MISS', '726', (726, 1074)), ('HIT', 'BYPASS', '1700', (1700, 100)),
+                ('HIT', 'MISS', '1700', (1700, 300)),      # le relais vient de reprendre l'ancienne réponse : il la garde cinq minutes de plus
+                ('HIT', 'HIT', '40', (2100, 260)),         # l'âge annoncé est celui du relais, pas celui de la liste
+                ('HIT', 'HIT', None, (2100, 300)), ('HIT', 'BYPASS', '1805', (1805, 10)),
+                ('STALE', 'MISS', '1900', (1900, 300)), ('UPDATING', 'BYPASS', None, (2100, 300)),      # une réponse périmée, faute de mieux
+                ('DYNAMIC', None, None, (0, 0)), (None, None, None, (0, 0))):      # si chess.com cessait de garder ses réponses
+            entetes = {nom: valeur for nom, valeur in (('cf-cache-status', etat), ('x-snippet-cache', relais), ('Age', age)) if valeur is not None}
+            with self.subTest(entetes=entetes):
+                self.assertEqual(chesscom.fraicheur(entetes), attendu)
+
+    def test_les_mois_suivent_l_heure_de_californie(self):
+        for date, attendu in (((2026, 12, 31, 23, 0), (2026, 12)), ((2027, 1, 1, 7, 59), (2026, 12)), ((2027, 1, 1, 8, 0), (2027, 1)),
+                              ((2026, 7, 1, 6, 59), (2026, 6)), ((2026, 7, 1, 7, 0), (2026, 7))):
+            with self.subTest(date=date):
+                self.assertEqual(chesscom.mois_de(calendar.timegm(date + (0,))), attendu)
+        self.assertEqual((chesscom.mois_suivant((2026, 11)), chesscom.mois_suivant((2026, 12))), ((2026, 12), (2027, 1)))
+
+
+def entete(**valeurs):
+    valeurs = dict({'Event': 'Live Chess', 'White': 'Joueur', 'Black': 'won_on_time', 'Result': '1-0', 'ECOUrl': 'https://www.chess.com/openings/Philidor-Defense', 'WhiteElo': '612',
+                    'BlackElo': '598', 'TimeControl': '180+2', 'Termination': 'Joueur won by checkmate', 'EndDate': '2026.12.11', 'EndTime': '00:04:10',
+                    'Link': 'https://www.chess.com/game/live/e7f22e6c-ffc3-11f1-900f-2915c201000f'}, **valeurs)
+    return '\n'.join('[%s "%s"]' % x for x in valeurs.items() if x[1] is not None) + '\n\n1. e4 {[%clk 0:02:59.1]} 1... e5 {[%clk 0:02:58]} ' + valeurs['Result'] + '\n'
+
+
+class LeFormatPgn(unittest.TestCase):
+    """La liste du mois existe aussi en PGN. Le coach en tire les mêmes parties que du format habituel."""
+
+    def lire(self, *parties):
+        with mock.patch.object(chesscom, 'demander', return_value=chesscom.Reponse('\n\n'.join(parties), 0, 1800)) as demander:
+            r = chesscom.parties_pgn('Joueur', 2026, 12)
+        self.assertEqual((demander.call_args[0][0], r.age, r.reste), ('joueur/games/2026/12/pgn', 0, 1800))
+        return r.contenu
+
+    def test_une_partie(self):
+        g, = self.lire(entete())
+        pgn = g.pop('pgn')
+        self.assertEqual(g, {'url': 'https://www.chess.com/game/live/e7f22e6c-ffc3-11f1-900f-2915c201000f', 'time_control': '180+2', 'end_time': 1796947450, 'rated': None,
+                             'time_class': 'blitz', 'rules': 'chess', 'eco': 'https://www.chess.com/openings/Philidor-Defense',
+                             'white': {'username': 'Joueur', 'rating': 612, 'result': 'win'}, 'black': {'username': 'won_on_time', 'rating': 598, 'result': 'checkmated'}})
+        self.assertEqual(lire_pgn(pgn), [('e4', 179.1), ('e5', 178.0)])
+        self.assertEqual(chesscom.identifiant(g), 'e7f22e6cffc311f1900f2915c201000f')
+
+    def test_les_fins_de_partie(self):
+        for fin, resultat, attendu in (('won_on_time won by resignation', '0-1', ('resigned', 'win')), ('Joueur won on time', '1-0', ('win', 'timeout')),
+                                       ('Joueur won - game abandoned', '1-0', ('win', 'abandoned')), ('Game drawn by repetition', '1/2-1/2', ('repetition',) * 2),
+                                       ('Game drawn by timeout vs insufficient material', '1/2-1/2', ('timevsinsufficient',) * 2),
+                                       ('Game drawn by insufficient material', '1/2-1/2', ('insufficient',) * 2), ('Game drawn by stalemate', '1/2-1/2', ('stalemate',) * 2),
+                                       ('Game drawn by agreement', '1/2-1/2', ('agreed',) * 2), ('Game drawn by 50-move rule', '1/2-1/2', ('50move',) * 2)):
+            with self.subTest(fin=fin):
+                g, = self.lire(entete(Termination=fin, Result=resultat))
+                self.assertEqual((g['white']['result'], g['black']['result']), attendu)
+
+    def test_les_autres_jeux_sont_laisses_de_cote(self):
+        autres = [entete(Variant='Chess960'), entete(TimeControl='1/86400'), entete(EndTime=None), entete(WhiteElo='?'), entete(Result='*', Termination=None), entete(FEN='4k3/8/8/8/8/8/4P3/4K3 w - - 0 1')]
+        self.assertEqual([g['time_class'] for g in self.lire(*autres, entete(TimeControl='60'), entete(TimeControl='600'))], ['bullet', 'rapid'])
+        self.assertEqual(self.lire(''), [])
 
 
 class LeServeur(unittest.TestCase):
