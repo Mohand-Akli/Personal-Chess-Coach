@@ -1,0 +1,17 @@
+LICENCES DES LOGICIELS CONTENUS DANS LA VERSION POUR NAVIGATEUR
+
+Mon coach échecs
+    Licence MIT. https://github.com/Mohand-Akli/Personal-Chess-Coach
+
+Stockfish 19, le moteur d'échecs, dans sa version pour navigateur : Stockfish.js 19.0.2
+    Copyright (C) 2026 Chess.com, LLC. Copyright (C) 2004-2026 The Stockfish developers. Licence publique générale GNU, version 3 (texte 1).
+    Programme publié par ses auteurs, inclus sans modification : https://github.com/nmrugg/stockfish.js/releases/tag/v19.0.2
+    Code source : https://github.com/nmrugg/stockfish.js/archive/refs/tags/v19.0.2.tar.gz
+
+Pyodide 314.0.8, qui met Python dans un navigateur
+    Copyright (C) 2019-2026 Pyodide contributors and Mozilla. Licence MPL 2.0 : https://www.mozilla.org/MPL/2.0/
+    Inclus sans modification. Code source : https://github.com/pyodide/pyodide/tree/314.0.8
+    Il contient aussi le code d'Emscripten (licence MIT : https://github.com/emscripten-core/emscripten/blob/main/LICENSE).
+
+Python 3.14
+    Copyright (c) 2001 Python Software Foundation. Licence PSF (texte 2). https://www.python.org

@@ -7,12 +7,10 @@ import collections
 import math
 import re
 import statistics
-import threading
 
 from . import chesscom, explications
 from .echecs import VALEURS, Position, case, lire_pgn, nom_case
 from .explications import bilan_materiel, fr
-from .moteur import Equipe
 
 NULLES = ('agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient')
 # Dans l'ordre du tableau de chess.com : Brillant, Excellent, Délicat, Théorique, Meilleur, Très bien, Bon, Imprécision, Erreur, Manqué, Gaffe
@@ -56,8 +54,9 @@ def resultat(d):
 
 
 # ---------------------------------------------------------------- analyse
-def analyser(partie, pseudo, livre, stockfish, progres=lambda fait, total: None, noeuds=(60000, 250000), moteurs=4):
-    """Analyse une partie telle que chess.com la donne. « noeuds » : effort par position, puis pour les coups qui semblent mauvais."""
+def analyser(partie, pseudo, livre, progres=lambda fait, total: None, noeuds=(60000, 250000)):
+    """Analyse une partie telle que chess.com la donne, par étapes : moteur.mener évalue les positions qu'elle demande, et rend l'analyse.
+    « noeuds » : effort par position, puis pour les coups qui semblent mauvais."""
     moi = 'white' if partie['white']['username'].lower() == pseudo.lower() else 'black'
     lui = 'black' if moi == 'white' else 'white'
     positions, joues = [Position()], []
@@ -67,28 +66,23 @@ def analyser(partie, pseudo, livre, stockfish, progres=lambda fait, total: None,
         positions.append(positions[-1].jouer(coup))
     ucis, n = [uci for _, uci, _ in joues], len(positions)
     avance = {'fait': 0, 'total': int(n * 1.35)}
-    verrou = threading.Lock()
 
-    from concurrent.futures import ThreadPoolExecutor      # long à charger, et inutile tant que rien n'est à analyser
-    with Equipe(stockfish, min(moteurs, n)) as equipe:
-        def evaluer(k, effort, variantes):
-            p = positions[k]
-            if p.legaux():
-                r = equipe.evaluer(ucis[:k], effort, variantes)
-            else:      # mat ou pat
-                r = [{'t': 'mate' if p.en_echec() else 'cp', 'v': 0, 'pv': []}]
-            with verrou:
-                avance['fait'] += 1
-                progres(min(avance['fait'], avance['total'] - 1), avance['total'])
-            return r
+    def avancer():
+        avance['fait'] += 1
+        progres(min(avance['fait'], avance['total'] - 1), avance['total'])
 
-        with ThreadPoolExecutor(equipe.nombre) as ouvriers:
-            rapide = list(ouvriers.map(lambda k: evaluer(k, noeuds[0], 2), range(n)))
-            # Un coup qui semble perdre au moins 7 points est vérifié plus en profondeur, avant et après.
-            doutes = [k for k in range(n - 1) if chances(rapide[k][0]) - (100 - chances(rapide[k + 1][0])) >= 7]
-            avance['total'] = avance['fait'] + 2 * len(doutes) + 1
-            avant = dict(zip(doutes, ouvriers.map(lambda k: evaluer(k, noeuds[1], 2), doutes)))
-            apres = dict(zip(doutes, ouvriers.map(lambda k: evaluer(k + 1, noeuds[1], 1), doutes)))
+    def evaluer(lesquelles, effort, variantes):
+        """Les évaluations de ces positions, par numéro. Stockfish n'a rien à dire de la dernière si c'est un mat ou un pat."""
+        utiles = [k for k in lesquelles if k < n - 1 or positions[k].legaux()]
+        recues = dict(zip(utiles, (yield [(ucis[:k], effort, variantes) for k in utiles], avancer)))
+        return {k: recues.get(k) or [{'t': 'mate' if positions[k].en_echec() else 'cp', 'v': 0, 'pv': []}] for k in lesquelles}
+
+    rapide = yield from evaluer(range(n), noeuds[0], 2)
+    # Un coup qui semble perdre au moins 7 points est vérifié plus en profondeur, avant et après.
+    doutes = [k for k in range(n - 1) if chances(rapide[k][0]) - (100 - chances(rapide[k + 1][0])) >= 7]
+    avance['total'] = avance['fait'] + 2 * len(doutes) + 1
+    avant = yield from evaluer(doutes, noeuds[1], 2)
+    apres = yield from evaluer([k + 1 for k in doutes], noeuds[1], 1)
 
     base, _, ajout = partie['time_control'].partition('+')
     base, ajout = float(base) if base.isdigit() else 0, float(ajout or 0)
@@ -96,7 +90,7 @@ def analyser(partie, pseudo, livre, stockfish, progres=lambda fait, total: None,
     for k, (san, uci, pendule) in enumerate(joues):
         blancs = k % 2 == 0
         suites = avant.get(k, rapide[k])
-        e0, e1 = suites[0], apres.get(k, rapide[k + 1])[0]
+        e0, e1 = suites[0], apres.get(k + 1, rapide[k + 1])[0]
         second = suites[1] if len(suites) > 1 else None
         duree = None
         if pendule is not None and base:

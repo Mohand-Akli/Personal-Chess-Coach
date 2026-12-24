@@ -1,0 +1,123 @@
+"""Le coach dans un navigateur, sans rien installer. Python y tourne grâce à Pyodide : web/travail.js appelle demarrer(), puis repondre() à chaque demande de la page.
+
+Il n'y a ici ni serveur, ni programme à lancer, et un seul fil fait tout : les longs travaux avancent par étapes, et le coach répond à la page entre deux."""
+import asyncio
+import calendar
+import functools
+import json
+import re
+import time
+
+from . import chesscom, demandes, moteur
+from .suivi import Coach
+
+coach = None
+travaux = set()      # ceux en cours : sans cela, Python pourrait les oublier en route
+
+
+def demarrer(donnees, echange, avance, stockfish, coeurs, client=chesscom):
+    """Prépare le coach avec ce que donne travail.js : le dossier des données, de quoi interroger chess.com, l'avance de l'horloge en secondes,
+    de quoi lancer un Stockfish, et le nombre de cœurs de l'ordinateur."""
+    global coach
+    chesscom.recevoir = recevoir(echange, avance)
+    coach = Coach(donnees, client)
+    coach.stockfish = 'navigateur'
+
+    def lancer(travail):
+        tache = asyncio.ensure_future(mener(travail, stockfish, min(6, int(coeurs) // 2 + 1)))
+        travaux.add(tache)
+        tache.add_done_callback(travaux.discard)
+    coach.lancer = lancer
+
+
+def repondre(chemin, contenu=None):
+    """La réponse à une demande de la page : son code, une espace, puis le JSON."""
+    code, reponse = demandes.repondre(coach, chemin, contenu)
+    return '%d %s' % (code, json.dumps(reponse, ensure_ascii=False, separators=(',', ':')))
+
+
+# ---------------------------------------------------------------- chess.com
+def recevoir(echange, avance):
+    """Ce qui remplace chesscom.recevoir. echange(adresse, délai) rend le code de la réponse (0 tout seul hors ligne), le contenu, et les trois en-têtes qu'une page a le droit de lire."""
+    def recevoir(adresse, delai):
+        code, *reste = echange(adresse, delai)
+        if not code:
+            raise chesscom.Injoignable()
+        contenu, *entetes = reste
+        return code, contenu.to_bytes() if contenu else b'', fraicheur(dict(zip(('expires', 'last-modified', 'cache-control'), entetes)), time.time() - avance())
+    return recevoir
+
+
+def fraicheur(entetes, maintenant):
+    """Comme chesscom.fraicheur, avec d'autres en-têtes. « Expires » suit de quelques secondes (max-age) l'heure où chess.com a préparé sa réponse. Il manque
+    quand un relais la donne, ou reste celui d'une réponse plus ancienne : la dernière modification, jamais trop récente, peut alors en dire plus."""
+    duree = re.search(r'max-age=(\d+)', entetes.get('cache-control') or '')
+    expire, modifiee = _date(entetes.get('expires')), _date(entetes.get('last-modified'))
+    age = round(maintenant - max(expire - int(duree[1]) if expire and duree else 0, modifiee))
+    if age <= 2:      # les dates sont arrondies à la seconde
+        return 0, chesscom.VIE
+    return min(age, chesscom.VIE + chesscom.RELAIS), max(chesscom.RELAIS, chesscom.VIE - age)
+
+
+def _date(texte):
+    """« Thu, 24 Dec 2026 21:42:50 » ou « Thursday, 24-Dec-2026 21:42:50 GMT+0000 », en secondes. 0 si elle manque."""
+    d = re.search(r'(\d\d?)[ -](\w{3})[ -](\d{4} \d\d:\d\d:\d\d)', texte or '')
+    return calendar.timegm(time.strptime(' '.join(d.groups()), '%d %b %Y %H:%M:%S')) if d else 0
+
+
+# ---------------------------------------------------------------- Stockfish
+class Equipe:
+    """Plusieurs Stockfish qui se partagent le travail. Chacun calcule dans son propre fil du navigateur, et répond aux demandes dans l'ordre."""
+
+    def __init__(self, stockfish, nombre):
+        self.moteurs, self.libres = [stockfish() for _ in range(nombre)], asyncio.Queue()
+        for m in self.moteurs:
+            self.libres.put_nowait(m)
+
+    async def evaluer(self, coups, noeuds, variantes):
+        m = await self.libres.get()
+        try:
+            lignes = await m.demander('\n'.join(moteur.ordres(coups, noeuds, variantes)))
+        except Exception as e:
+            raise RuntimeError('Stockfish ne démarre pas. Vérifie ta connexion, puis réessaie.') from e
+        finally:
+            self.libres.put_nowait(m)
+        return moteur.lire_suites(lignes.split('\n'))
+
+    async def evaluer_tout(self, demandes, apres_chacune):
+        async def une(demande):
+            reponse = await self.evaluer(*demande)
+            apres_chacune()
+            return reponse
+
+        taches = [asyncio.ensure_future(une(d)) for d in demandes]
+        try:
+            return await asyncio.gather(*taches)
+        finally:
+            for tache in taches:      # après une erreur ou un arrêt, les autres positions n'intéressent plus personne
+                tache.cancel()
+
+    def fermer(self):
+        for m in self.moteurs:
+            m.fermer()
+
+
+async def mener(travail, stockfish, nombre):
+    """Ce que fait moteur.mener, sans fil supplémentaire."""
+    equipe, suite = None, functools.partial(next, travail)
+    try:
+        while True:
+            await asyncio.sleep(0)      # la page a peut-être une question
+            try:
+                demandes, apres_chacune = suite()
+            except StopIteration as fin:
+                return fin.value
+            try:
+                if demandes and not equipe:
+                    equipe = Equipe(stockfish, nombre)
+                suite = functools.partial(travail.send, await equipe.evaluer_tout(demandes, apres_chacune) if demandes else [])
+            except Exception as e:
+                suite = functools.partial(travail.throw, e)
+    finally:
+        if equipe:
+            equipe.fermer()

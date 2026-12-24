@@ -78,7 +78,11 @@ class Coach:
         self.tache = {'faites': 0}
         self.occupe = False                  # une analyse est en cours, une seule à la fois
         self.signaler = lambda faites, restantes: None      # l'application Android y branche sa notification
+        self.lancer = self._en_arriere_plan      # comment mener un long travail : web.py fait autrement
         self._charger(self.reglages.get('pseudo'))
+
+    def _en_arriere_plan(self, travail):
+        threading.Thread(target=moteur.mener, args=(travail, self.stockfish), daemon=True).start()
 
     # ------------------------------------------------------------ le joueur
     def _chemin(self, *noms):
@@ -151,30 +155,39 @@ class Coach:
             if self.lecture and not self.lecture.get('erreur'):
                 return
             self.lecture = {'fait': 0, 'total': 0}
-        threading.Thread(target=self._premiere_lecture, daemon=True).start()
+        self.lancer(self._premiere_lecture())
 
     def _premiere_lecture(self):
         try:
             with self.reseau:
                 mois = self.client.archives(self.pseudo)
-                self.lecture['total'] = len(mois)
-                for i, m in enumerate(mois):
-                    if not self.guet.recents.get(m):
+            self.lecture['total'] = len(mois)
+            for i, m in enumerate(mois):
+                if not self.guet.recents.get(m):
+                    with self.reseau:
                         self.guet.recevoir((m, 'json'), garder=len(mois))
-                    self.lecture['fait'] = i + 1
+                self.lecture['fait'] = i + 1
+                yield moteur.PAUSE
+            with self.reseau:
                 self.ajouter([g for parties in self.guet.recents.values() for g in parties.values()])
                 self.guet.oublier()
                 self.guet.finir()
-            if self.historique:
-                self.lecture = None
-            else:
-                self.lecture['erreur'] = 'Aucune partie de bullet, de blitz ou de rapide pour ce joueur.'
+                if self.historique:
+                    self.lecture = None
+                else:
+                    self.lecture['erreur'] = 'Aucune partie de bullet, de blitz ou de rapide pour ce joueur.'
         except Exception as e:
             self.lecture['erreur'] = str(e) or repr(e)
+
+    def _verifier_lu(self):
+        """Chercher une nouvelle partie avant d'avoir lu toutes les anciennes ferait croire que celles-ci sont déjà là."""
+        if self.lecture:
+            raise Refus('Attends que le coach ait lu toutes tes parties.')
 
     def actualiser(self, motif='clic'):
         """Avance la recherche de tes nouvelles parties (voir guet.py). Rend son état, et dans combien de secondes la page doit rappeler."""
         with self.reseau:
+            self._verifier_lu()
             return self.guet.actualiser(motif)
 
     def contre(self, pseudo):
@@ -185,6 +198,7 @@ class Coach:
         if pseudo.lower() == self.pseudo.lower():
             raise Refus('C’est ton pseudo. Il me faut celui de ton adversaire.')
         with self.reseau:
+            self._verifier_lu()
             return self.guet.contre(pseudo)
 
     def dater(self, complet):
@@ -282,7 +296,7 @@ class Coach:
                     self.file.append(i)
             if self.file and not self.occupe:
                 self.occupe, self.tache = True, {'faites': 0}
-                threading.Thread(target=self._travailler, daemon=True).start()
+                self.lancer(self._travailler())
         return self.avancement()
 
     def dernieres(self, cadence=None, nombre=20):
@@ -312,7 +326,7 @@ class Coach:
                 self.tache.update(id=i, fait=0, total=100)
                 self.tache.pop('erreur', None)
             try:
-                self._analyser(i)
+                yield from self._analyser(i)
             except Arret:
                 continue
             except Exception as e:      # une partie illisible ou une coupure : on s'arrête là, et la page dit pourquoi
@@ -335,7 +349,7 @@ class Coach:
 
         h = next(h for h in self.historique if h['id'] == i)
         g = dict(self._retrouver(h), rated=h['classee'])
-        d = analyse.analyser(g, self.pseudo, self.livre, self.stockfish, progres, moteurs=moteur.combien())
+        d = yield from analyse.analyser(g, self.pseudo, self.livre, progres)
         f = dict(analyse.fiche(d, self.pseudo, compte=not h['exclu'], officiel=g.get('accuracies')), id=i)
         with self.verrou:
             ecrire(self._du_joueur('parties', i + '.json'), f)
@@ -345,7 +359,7 @@ class Coach:
     def etat(self):
         """Tout ce dont la page a besoin, sauf le détail des parties."""
         with self.verrou:
-            e = {'stockfish': bool(self.stockfish), 'systeme': {'darwin': 'mac', 'win32': 'windows', 'android': 'android'}.get(sys.platform, 'linux'),
+            e = {'stockfish': bool(self.stockfish), 'systeme': {'darwin': 'mac', 'win32': 'windows', 'android': 'android', 'emscripten': 'web'}.get(sys.platform, 'linux'),
                  'pseudo': self.pseudo, 'exclus': self.reglages.get('exclus', []), 'lecture': self.lecture}
             if not self.pseudo or not self.historique:
                 return e

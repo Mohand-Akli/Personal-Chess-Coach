@@ -399,10 +399,11 @@ class FileDAnalyses(AvecUnCoach):
         self.addCleanup(remplacement.stop)
         self.addCleanup(self.feu_vert.set)
 
-    def analyser(self, partie, pseudo, livre, stockfish, progres, moteurs):
+    def analyser(self, partie, pseudo, livre, progres):
         self.commencees.append(partie['url'].split('/')[-1])
         while not self.feu_vert.wait(.005):
             progres(1, 2)
+            yield moteur.PAUSE
         progres(2, 2)
         if partie['url'].endswith('/2'):
             raise RuntimeError('partie illisible')
@@ -474,6 +475,55 @@ class FileDAnalyses(AvecUnCoach):
         self.chercher()
         self.assertEqual(self.coach.demander(['pgn6'])['file'], [])
         self.assertTrue(self.coach.etat()['liste'][0]['court'])
+
+
+class UnSeulFil(AvecUnCoach):
+    """Dans un navigateur, tout se passe l'un après l'autre : entre deux étapes d'un long travail, le coach doit pouvoir répondre à la page."""
+
+    def setUp(self):
+        super().setUp()
+        self.travaux = []
+        self.coach.lancer = self.travaux.append
+
+    def etapes(self):
+        """Déroule le dernier travail lancé, une étape à la fois. Aucun verrou ne doit rester fermé entre deux."""
+        for demandes, _ in self.travaux.pop():
+            self.assertEqual(len(demandes), 0)
+            self.assertFalse(self.coach.reseau.locked())
+            yield self.coach.etat()
+
+    def test_la_premiere_lecture(self):
+        self.coach.choisir('joueur')
+        mois, faits = len(self.client.archives('joueur')), []
+        for etat in self.etapes():
+            faits.append(etat['lecture']['fait'])
+            self.assertNotIn('liste', etat)
+            for demande in (self.coach.actualiser, lambda: self.coach.contre('adversaire'), lambda: self.coach.choisir('autre')):
+                with self.assertRaises(Refus):      # il manque encore des parties : trop tôt pour en chercher de nouvelles
+                    demande()
+        self.assertEqual(faits, list(range(1, mois + 1)))
+        self.assertEqual((self.coach.lecture, len(self.coach.etat()['liste'])), (None, 4))
+        self.assertEqual(self.coach.actualiser('retour')['etat'], 'a_jour')
+
+    def test_les_analyses(self):
+        def analyser(partie, pseudo, livre, progres):
+            progres(1, 2)
+            self.assertEqual((yield moteur.PAUSE), None)
+            d = dict(opera(), url=partie['url'], fin=partie['end_time'], genre=partie['time_class'], controle=partie['time_control'])
+            analyse.etiqueter(d, livre)
+            return d
+
+        self.coach.choisir('joueur')
+        list(self.etapes())
+        with mock.patch.object(analyse, 'analyser', analyser):
+            self.coach.demander(['4', '3', '2'])
+            files = []
+            for etat in self.etapes():
+                files.append(self.coach.avancement()['file'])
+                if len(files) == 2:
+                    self.coach.arreter()
+        self.assertEqual(files, [['4', '3', '2'], ['3', '2']])
+        self.assertEqual((sorted(self.coach.parties), self.coach.occupe), (['3', '4'], False))
 
 
 if __name__ == '__main__':

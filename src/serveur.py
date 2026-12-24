@@ -5,11 +5,10 @@ import os
 import re
 import sys
 import threading
-import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .chesscom import Injoignable
-from .suivi import Coach, Refus
+from . import demandes
+from .suivi import Coach
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'page')
 GENRES = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.txt': 'text/plain'}
@@ -60,87 +59,28 @@ class Reponse(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
-        self.repondre(self.donner)
+        chemin = self.path.split('?')[0]
+        fichier = 'index.html' if chemin == '/' else chemin[1:]
+        if not self.local():
+            return
+        if fichier not in os.listdir(PAGE):
+            return self.repondre(chemin)
+        with open(os.path.join(PAGE, fichier), 'rb') as f:
+            self.envoyer(f.read(), GENRES[os.path.splitext(fichier)[1]])
 
     def do_POST(self):
         longueur = self.headers.get('Content-Length', '0')
         if not re.fullmatch(r'\d{1,5}', longueur):
             return self.envoyer({'erreur': 'Demande illisible.'}, code=400)
-        self.contenu = self.rfile.read(int(longueur))      # avant tout refus : raccrocher sans l'avoir lu couperait la réponse
-        self.repondre(self.agir)
+        contenu = self.rfile.read(int(longueur))      # avant tout refus : raccrocher sans l'avoir lu couperait la réponse
+        if self.local():
+            self.repondre(self.path, contenu)
 
-    def repondre(self, action):
-        """Une demande refusée ou une erreur imprévue donne toujours une réponse lisible sur la page."""
-        if not self.local():
-            return
-        try:
-            action()
-        except Refus as e:
-            self.envoyer({'erreur': str(e)}, code=400)
-        except Injoignable as e:
-            self.envoyer({'erreur': str(e)}, code=502)
-        except Exception as e:
-            traceback.print_exc()
-            detail = '' if sys.platform == 'android' else ' Le détail est dans la fenêtre où il tourne.'
-            self.envoyer({'erreur': 'Le coach a rencontré un problème : %s.%s' % (str(e) or repr(e), detail)}, code=500)
-
-    def donner(self):
-        chemin = self.path.split('?')[0]
-        fichier = 'index.html' if chemin == '/' else chemin[1:]
-        if fichier in os.listdir(PAGE):
-            with open(os.path.join(PAGE, fichier), 'rb') as f:
-                return self.envoyer(f.read(), GENRES[os.path.splitext(fichier)[1]])
-        if chemin == '/api/ping':
-            return self.envoyer({'coach': True})
-        if chemin == '/api/etat':
-            return self.envoyer(dict(self.coach.etat(), page=edition()))
-        if chemin == '/api/tache':
-            return self.envoyer(dict(self.coach.avancement(), lecture=self.coach.lecture))
-        demande = re.fullmatch(r'/api/(partie|photos)/(\w+)', chemin)
-        partie = self.coach.parties.get(demande[2]) if demande else None
-        if partie and demande[1] == 'partie':
-            return self.envoyer(partie)
-        if partie:
-            return self.envoyer({q: self.coach.photo(partie[q]['nom']) for q in ('moi', 'lui')})
-        self.envoyer({'erreur': 'Introuvable.'}, code=404)
-
-    def agir(self):
-        try:
-            demande = json.loads(self.contenu or b'{}')
-        except ValueError:
-            return self.envoyer({'erreur': 'Demande illisible.'}, code=400)
-        action = {'/api/joueur': self.joueur, '/api/lire': self.lire, '/api/actualiser': self.actualiser, '/api/contre': self.contre,
-                  '/api/analyser': self.analyser, '/api/arreter': self.arreter, '/api/stockfish': self.stockfish}.get(self.path)
-        if not action or not isinstance(demande, dict):
-            return self.envoyer({'erreur': 'Introuvable.'}, code=404)
-        self.envoyer(action(demande))
-
-    # ---- les demandes de la page
-    def joueur(self, q):
-        exclus = q.get('exclus')
-        self.coach.choisir(q.get('pseudo'), exclus if isinstance(exclus, list) else [])
-        return {}
-
-    def lire(self, q):
-        self.coach.premiere_lecture()
-        return {}
-
-    def actualiser(self, q):
-        return self.coach.actualiser(q.get('motif', 'clic'))
-
-    def contre(self, q):
-        return {'nouvelles': self.coach.contre(q.get('pseudo'))}
-
-    def analyser(self, q):
-        if 'id' in q:
-            return self.coach.demander([str(q['id'])])
-        return self.coach.demander(self.coach.dernieres(q.get('cadence')))
-
-    def arreter(self, q):
-        return self.coach.arreter()
-
-    def stockfish(self, q):
-        return {'stockfish': bool(self.coach.chercher_stockfish())}
+    def repondre(self, chemin, contenu=None):
+        code, reponse = demandes.repondre(self.coach, chemin, contenu, '' if sys.platform == 'android' else ' Le détail est dans la fenêtre où il tourne.')
+        if chemin == '/api/etat' and code == 200:
+            reponse['page'] = edition()
+        self.envoyer(reponse, code=code)
 
 
 # ---------------------------------------------------------------- lancement sur un ordinateur

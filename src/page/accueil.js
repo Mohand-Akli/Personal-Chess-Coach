@@ -1,5 +1,5 @@
 // L'accueil d'un nouveau joueur, la première lecture de ses parties, les réglages et l'aide pour installer Stockfish.
-import {$, S, api, poser, propre, relire, telephone} from './commun.js';
+import {$, S, api, navigateur, poser, propre, relire, telephone} from './commun.js';
 
 const formulaire = (pseudo, exclus, bouton) => `
   <form class="form" id="joueur">
@@ -15,14 +15,24 @@ const formulaire = (pseudo, exclus, bouton) => `
 export function accueil() {
   poser($('#vue'), `<div class="wrap etroit">
     <h1>Bienvenue</h1>
-    <p>Donne ton pseudo chess.com. Le coach lit tes parties publiques, Stockfish cherche tes erreurs, et tout reste sur ton ${telephone() ? 'téléphone' : 'ordinateur'}. Aucun mot de passe n’est demandé.</p>
+    <p>Donne ton pseudo chess.com. Le coach lit tes parties publiques, Stockfish cherche tes erreurs, et tout reste sur ton ${telephone() ? 'téléphone' : navigateur() ? 'appareil' : 'ordinateur'}. Aucun mot de passe n’est demandé.</p>
     ${formulaire('', [], 'Commencer')}</div>`);
   $('#pseudo').focus();
 }
 
-// Stockfish est sous licence GPL : on dit qui l'a fait, où est sa licence et où est son code.
-const FOURNI = `Stockfish 17.1 est fourni avec l’application. C’est un logiciel libre : voici <a href="/licences.txt">les licences</a>
-  et <a href="https://github.com/official-stockfish/Stockfish/tree/sf_17.1" target="_blank" rel="noopener">son code source</a>.`;
+// Stockfish est sous licence GPL : quand on le fournit, on dit où est sa licence et où est son code.
+const fourni = (version, code) => `${version} est fourni avec le coach. C’est un logiciel libre : voici <a href="licences.txt" target="_blank">les licences</a>
+  et <a href="${code}" target="_blank" rel="noopener">son code source</a>.`;
+
+function stockfish() {
+  if (telephone()) return fourni('Stockfish 17.1', 'https://github.com/official-stockfish/Stockfish/tree/sf_17.1');
+  if (navigateur()) return fourni('Stockfish 19, dans sa version légère pour navigateur,', 'https://github.com/nmrugg/stockfish.js/tree/v19.0.2');
+  return S.etat.stockfish ? 'Installé. Le coach peut analyser tes parties.' : 'Introuvable pour l’instant. L’aide est en haut de la page.';
+}
+
+const donnees = () => telephone() ? 'Dans l’application, sur ton téléphone. Si tu la désinstalles, elles s’effacent.'
+  : navigateur() ? 'Sur ton appareil, gardées par ce navigateur. Si tu effaces les données du site, elles s’effacent aussi.'
+  : 'Dans le dossier « donnees » du coach, sur ton ordinateur.';
 
 export function reglages() {
   const e = S.etat;
@@ -30,9 +40,8 @@ export function reglages() {
     <h1>Réglages</h1>
     ${formulaire(e.pseudo, e.exclus, 'Enregistrer')}
     <div class="bx"><h2>Où sont tes données ?</h2>
-      <p>${telephone() ? 'Dans l’application, sur ton téléphone. Si tu la désinstalles, elles s’effacent.' : 'Dans le dossier « donnees » du coach, sur ton ordinateur.'}
-        Chaque joueur a ses propres données : tu peux changer de pseudo, puis revenir, sans rien perdre.</p></div>
-    <div class="bx"><h2>Stockfish</h2><p>${telephone() ? FOURNI : e.stockfish ? 'Installé. Le coach peut analyser tes parties.' : 'Introuvable pour l’instant. L’aide est en haut de la page.'}</p></div></div>`);
+      <p>${donnees()} Chaque joueur a ses propres données : tu peux changer de pseudo, puis revenir, sans rien perdre.</p></div>
+    <div class="bx"><h2>Stockfish</h2><p>${stockfish()}</p></div></div>`);
 }
 
 export async function envoyer(form) {

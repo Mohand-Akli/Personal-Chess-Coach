@@ -1,14 +1,17 @@
 """Trouve Stockfish sur l'appareil et dialogue avec lui (protocole UCI)."""
 import contextlib
+import functools
 import os
 import queue
 import re
 import shutil
 import subprocess
 import sys
+import threading
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOSSIER = os.path.join(RACINE, 'moteur')      # on peut y déposer Stockfish, sans l'installer
+PAUSE = (), None      # une étape sans rien à évaluer : elle laisse seulement le coach répondre à la page (voir mener)
 HABITUELS = ('/opt/homebrew/bin/stockfish', '/usr/local/bin/stockfish', '/usr/games/stockfish', '/usr/bin/stockfish', '/snap/bin/stockfish')
 
 
@@ -53,6 +56,24 @@ def comme_stockfish_19(v):
     return round(v * (1 + .35 * max(0, min(1, (abs(v) - 100) / 200))))
 
 
+def lire_suites(lignes, ancien=False):
+    """Les meilleures suites annoncées par Stockfish, chacune {t: 'cp' ou 'mate', v: valeur, pv: coups}. « ancien » : c'est Stockfish 17."""
+    suites = {}
+    for ligne in lignes:
+        if ligne.startswith('info') and ' pv ' in ligne and ' score ' in ligne and 'bound' not in ligne:
+            mots = ligne.split()
+            i = mots.index('score')
+            rang = int(mots[mots.index('multipv') + 1]) if 'multipv' in mots else 1
+            genre, valeur = mots[i + 1], int(mots[i + 2])
+            suites[rang] = {'t': genre, 'v': comme_stockfish_19(valeur) if genre == 'cp' and ancien else valeur, 'pv': mots[mots.index('pv') + 1:]}
+    return [suites[rang] for rang in sorted(suites)]
+
+
+def ordres(coups, noeuds, variantes):
+    """Ce qu'il faut dire à Stockfish pour évaluer la position après ces coups (UCI). Il finit sa réponse par « bestmove »."""
+    return ['setoption name MultiPV value %d' % variantes, 'position startpos' + (' moves ' + ' '.join(coups) if coups else ''), 'go nodes %d' % noeuds]
+
+
 class Moteur:
     """Un Stockfish sur un seul cœur. On en lance plusieurs pour aller plus vite."""
 
@@ -60,7 +81,6 @@ class Moteur:
         options = {'creationflags': subprocess.CREATE_NO_WINDOW} if sys.platform == 'win32' else {}
         self.programme = subprocess.Popen([chemin], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                           universal_newlines=True, bufsize=1, **options)
-        self.variantes = 1
         self.dire('uci')
         self.ancien = any(re.match(r'id name Stockfish 17\b', ligne) for ligne in self.attendre('uciok'))
         self.dire('setoption name Threads value 1')
@@ -84,21 +104,10 @@ class Moteur:
                 return lignes
 
     def evaluer(self, coups, noeuds, variantes=1):
-        """Évalue la position après ces coups (UCI). Rend les meilleures suites, chacune {t: 'cp' ou 'mate', v: valeur, pv: coups}."""
-        if variantes != self.variantes:
-            self.dire('setoption name MultiPV value %d' % variantes)
-            self.variantes = variantes
-        self.dire('position startpos' + (' moves ' + ' '.join(coups) if coups else ''))
-        self.dire('go nodes %d' % noeuds)
-        suites = {}
-        for ligne in self.attendre('bestmove'):
-            if ligne.startswith('info') and ' pv ' in ligne and ' score ' in ligne and 'bound' not in ligne:
-                mots = ligne.split()
-                i = mots.index('score')
-                rang = int(mots[mots.index('multipv') + 1]) if 'multipv' in mots else 1
-                genre, valeur = mots[i + 1], int(mots[i + 2])
-                suites[rang] = {'t': genre, 'v': comme_stockfish_19(valeur) if genre == 'cp' and self.ancien else valeur, 'pv': mots[mots.index('pv') + 1:]}
-        return [suites[rang] for rang in sorted(suites)]
+        """Évalue la position après ces coups (UCI). Rend les meilleures suites (voir lire_suites)."""
+        for ordre in ordres(coups, noeuds, variantes):
+            self.dire(ordre)
+        return lire_suites(self.attendre('bestmove'), self.ancien)
 
     def fermer(self):
         try:
@@ -138,3 +147,35 @@ class Equipe:
             return m.evaluer(coups, noeuds, variantes)
         finally:
             self.libres.put(m)
+
+    def evaluer_tout(self, demandes, apres_chacune):
+        """Évalue plusieurs positions à la fois, et rend les réponses dans l'ordre. « apres_chacune » suit l'avancement : une erreur levée là arrête tout."""
+        from concurrent.futures import ThreadPoolExecutor      # long à charger, et inutile tant que rien n'est à analyser
+        verrou = threading.Lock()
+
+        def une(demande):
+            reponse = self.evaluer(*demande)
+            with verrou:
+                apres_chacune()
+            return reponse
+
+        with ThreadPoolExecutor(self.nombre) as ouvriers:
+            return list(ouvriers.map(une, demandes))
+
+
+def mener(travail, chemin):
+    """Mène un long travail jusqu'à son résultat. À chaque étape, il donne des positions à évaluer (coups, nœuds, variantes) et de quoi suivre leur
+    avancement, puis reçoit leurs évaluations, ou l'erreur qui les a empêchées. Dans un navigateur, web.py mène les mêmes travaux à sa façon."""
+    with contextlib.ExitStack() as fermeture:
+        equipe, suite = None, functools.partial(next, travail)
+        while True:
+            try:
+                demandes, apres_chacune = suite()
+            except StopIteration as fin:
+                return fin.value
+            try:
+                if demandes and not equipe:
+                    equipe = fermeture.enter_context(Equipe(chemin, combien()))
+                suite = functools.partial(travail.send, equipe.evaluer_tout(demandes, apres_chacune) if demandes else [])
+            except Exception as e:
+                suite = functools.partial(travail.throw, e)

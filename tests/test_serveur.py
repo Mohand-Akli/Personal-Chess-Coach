@@ -68,7 +68,9 @@ class Serveur(unittest.TestCase):
     def test_2_la_page(self):
         code, page = self.demander('/')
         self.assertEqual(code, 200)
-        for fichier in re.findall(r'(?:src|href)="/([\w.]+)"', page):
+        fichiers = re.findall(r'(?:src|href)="([\w.]+)"', page)
+        self.assertGreater(len(fichiers), 10)
+        for fichier in fichiers:
             self.assertEqual(self.demander('/' + fichier)[0], 200, fichier)
         with urllib.request.urlopen('http://127.0.0.1:%d/' % self.port) as reponse:
             self.assertEqual(reponse.headers['Content-Security-Policy'], serveur.POLITIQUE)

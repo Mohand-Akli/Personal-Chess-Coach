@@ -7,6 +7,10 @@
 __pycache__/
 .DS_Store
 
+# Version pour navigateur : ce qui se télécharge et ce qui se construit
+/web/composants/
+/web/site/
+
 # Application Android : ce qui se construit, et ta clé de signature
 /android/**/build/
 /android/.gradle/

@@ -1,0 +1,19 @@
+{
+  "id": "/Personal-Chess-Coach/",
+  "name": "Mon coach échecs",
+  "short_name": "Coach échecs",
+  "description": "Ton coach d’échecs personnel : il lit tes parties chess.com, Stockfish cherche tes erreurs, et tout reste sur ton appareil.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "launch_handler": {"client_mode": "focus-existing"},
+  "background_color": "#0c192b",
+  "theme_color": "#0c192b",
+  "categories": ["games", "education"],
+  "icons": [
+    {"src": "icones/icone-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icones/icone-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icones/pleine-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
