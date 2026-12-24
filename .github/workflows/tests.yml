@@ -33,8 +33,7 @@ jobs:
         shell: bash
         run: |
           curl -fsSL -o stockfish.zip https://github.com/official-stockfish/Stockfish/releases/latest/download/stockfish-windows-x86-64-universal.zip
-          mkdir moteur
-          unzip -q stockfish.zip -d moteur
+          python -m zipfile -e stockfish.zip moteur
 
       - name: Run the tests
         run: python -m unittest -v
