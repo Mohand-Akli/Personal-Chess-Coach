@@ -1,4 +1,5 @@
 """Lecture de l'API publique de chess.com : profil, archives et parties d'un joueur. Aucun mot de passe n'est nécessaire."""
+import gzip
 import http.client
 import json
 import re
@@ -6,11 +7,12 @@ import ssl
 import time
 import urllib.error
 import urllib.request
+import zlib
 
 from .echecs import DEPART
 
 API = 'https://api.chess.com/pub/player/'
-ENTETES = {'User-Agent': 'Personal-Chess-Coach/1.0', 'Accept': 'application/json'}
+ENTETES = {'User-Agent': 'Personal-Chess-Coach/1.0', 'Accept': 'application/json', 'Accept-Encoding': 'gzip'}
 CADENCES = {'rapid': 'rapide', 'blitz': 'blitz', 'bullet': 'bullet'}
 ATTENTES = (2, 6, 15)      # secondes avant de redemander, quand chess.com répond « trop de demandes »
 
@@ -36,13 +38,14 @@ def demander(chemin, delai=20):
     for attente in ATTENTES + (None,):
         try:
             with urllib.request.urlopen(requete, timeout=delai) as reponse:
-                return json.load(reponse)
+                corps = reponse.read()
+                return json.loads(gzip.decompress(corps) if reponse.headers.get('Content-Encoding') == 'gzip' else corps)
         except urllib.error.HTTPError as e:
             if e.code in (404, 410):
                 return None
             if e.code != 429 or attente is None:
                 raise Injoignable() from e
-        except (OSError, ValueError, http.client.HTTPException) as e:
+        except (OSError, ValueError, EOFError, zlib.error, http.client.HTTPException) as e:
             if isinstance(getattr(e, 'reason', e), ssl.SSLCertVerificationError):
                 raise Injoignable(CERTIFICATS) from e
             raise Injoignable() from e
@@ -63,6 +66,25 @@ def archives(pseudo):
 def parties(pseudo, annee, mois):
     """Les parties d'un mois : échecs classiques, en bullet, blitz ou rapide."""
     recues = (demander('%s/games/%04d/%02d' % (pseudo.lower(), annee, mois)) or {}).get('games', [])
+    return _utiles(recues)
+
+
+def dernieres_classees(pseudo):
+    """L'heure de la dernière partie classée de chaque cadence. Contrairement à la liste du mois, elle est à jour dès la fin de la partie."""
+    elos = demander(pseudo.lower() + '/stats') or {}
+    dates = {nom: elos.get('chess_' + nom, {}).get('last', {}).get('date') for nom in CADENCES}
+    return {nom: date for nom, date in dates.items() if date}
+
+
+def directes(pseudo, controle):
+    """Toutes les parties jouées avec ce temps (« 180 » ou « 180+2 »). Une réponse plus lourde que la liste du mois, mais sans son retard."""
+    base, _, ajout = controle.partition('+')
+    if not base.isdigit():
+        return []
+    return _utiles((demander('%s/games/live/%s/%s' % (pseudo.lower(), base, ajout or 0)) or {}).get('games', []))
+
+
+def _utiles(recues):
     return [g for g in recues if g.get('rules') == 'chess' and g.get('time_class') in CADENCES and g.get('url') and g.get('pgn') and depart_normal(g['pgn'])]
 
 

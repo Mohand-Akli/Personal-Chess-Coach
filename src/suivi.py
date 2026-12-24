@@ -89,6 +89,7 @@ class Coach:
         self.pseudo = pseudo if chesscom.pseudo_valide(pseudo) else None
         self.historique, self.parties, self.photos, self.ecrits = [], {}, {}, {}
         self.archives, self.maj, self._repertoire = collections.OrderedDict(), None, (None, None)
+        self.attendue = False    # une partie est finie, mais chess.com ne la montre pas encore
         self.ratees = set()      # parties que Stockfish n'a pas pu analyser : on ne les propose plus d'office
         self.lecture = None      # avancement de la toute première lecture des parties
         if self.pseudo:
@@ -180,7 +181,24 @@ class Coach:
                 mois = [m for m in mois if m in joues]
             for annee, numero in mois:
                 lues += self._mois(annee, numero, frais=True)
-            return self._ajouter(lues)
+            return self._ajouter(lues) + self._en_retard()
+
+    def _en_retard(self):
+        """chess.com met parfois longtemps à ajouter une partie finie à la liste du mois. L'Elo, lui, change aussitôt :
+        s'il révèle une partie qui manque, on la cherche parmi toutes celles jouées avec tes temps habituels."""
+        ajoutees, self.attendue = 0, False
+        try:
+            for genre, fin in self.client.dernieres_classees(self.pseudo).items():
+                cadence = chesscom.CADENCES[genre]
+                recentes = [h for h in self.historique if h['cadence'] == cadence][-100:]
+                manque = lambda: fin > time.time() - JOUR and not any(h['fin'] >= fin - 5 for h in self.historique if h['cadence'] == cadence)
+                for controle, _ in collections.Counter(h['controle'] for h in recentes).most_common(3):
+                    if manque():
+                        ajoutees += self._ajouter([g for g in self.client.directes(self.pseudo, controle) if g['end_time'] > fin - JOUR])
+                self.attendue = self.attendue or fin > time.time() - 3600 and manque()
+        except chesscom.Injoignable:      # la liste du mois a déjà été lue : on s'en contente
+            pass
+        return ajoutees
 
     def _mois(self, annee, numero, frais=False, garder=3):
         """Les parties d'un mois. Les derniers mois lus restent en mémoire."""
@@ -239,6 +257,9 @@ class Coach:
                 for g in self._mois(d.year, d.month):
                     if chesscom.identifiant(g) == h['id']:
                         return g
+            for g in self.client.directes(self.pseudo, h['controle']):      # trop récente pour la liste du mois
+                if chesscom.identifiant(g) == h['id']:
+                    return g
         raise RuntimeError('Cette partie n’est plus dans les archives de chess.com.')
 
     def photo(self, nom):

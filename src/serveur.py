@@ -121,7 +121,7 @@ class Reponse(BaseHTTPRequestHandler):
         return {}
 
     def actualiser(self, q):
-        return {'nouvelles': self.coach.actualiser()}
+        return {'nouvelles': self.coach.actualiser(), 'attendue': self.coach.attendue}
 
     def analyser(self, q):
         if 'id' in q:
