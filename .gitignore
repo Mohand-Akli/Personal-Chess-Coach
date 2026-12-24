@@ -1,0 +1,8 @@
+# Tes parties, tes réglages et tes conseils : ils restent sur ton ordinateur
+/donnees/
+
+# Stockfish, si tu l'as déposé ici
+/moteur/
+
+__pycache__/
+.DS_Store
