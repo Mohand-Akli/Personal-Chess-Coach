@@ -8,6 +8,10 @@ import * as palier from './palier.js';
 import * as partie from './partie.js';
 import * as parties from './parties.js';
 
+// Les polices arrivent après la page : une connexion lente ne retarde pas l'affichage.
+document.head.append(Object.assign(document.createElement('link'), {
+  rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Open+Sans:wght@400;600;700&display=swap'}));
+
 const VUES = {parties, partie, bilan, erreurs, palier, ouverture, reglages: {dessiner: accueil.reglages}};
 const ONGLETS = [['parties', 'Mes parties'], ['bilan', 'Mon bilan'], ['erreurs', 'Mes erreurs'], ['palier', 'Prochain palier'], ['ouverture', 'Mon ouverture']];
 const pret = () => S.etat?.disc && Object.keys(S.etat.disc).length > 0;

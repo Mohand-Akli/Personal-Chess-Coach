@@ -1,6 +1,7 @@
-"""Trouve Stockfish sur l'ordinateur et dialogue avec lui (protocole UCI)."""
+"""Trouve Stockfish sur l'appareil et dialogue avec lui (protocole UCI)."""
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -32,6 +33,25 @@ def trouver(choix=None):
     return shutil.which('stockfish') or next((c for c in HABITUELS if _executable(c)), None)
 
 
+def _memoire():
+    try:
+        return os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE')
+    except (AttributeError, OSError, ValueError):      # Windows ne la donne pas
+        return None
+
+
+def combien(coeurs=None, memoire=None):
+    """Combien de Stockfish lancer ensemble : un peu plus d'un cœur sur deux, et un par tranche de 1,5 Go de mémoire (en octets)."""
+    coeurs, memoire = coeurs or os.cpu_count() or 4, memoire or _memoire()
+    return max(1, min(6, coeurs // 2 + 1, int(memoire // 1.5e9) if memoire else 6))
+
+
+def comme_stockfish_19(v):
+    """Une évaluation de Stockfish 17, telle que Stockfish 19 la donnerait : les formules d'analyse.py sont réglées sur le 19.
+    Les deux s'accordent jusqu'à un pion d'avantage. À partir de trois pions, le 19 donne 1,35 fois plus."""
+    return round(v * (1 + .35 * max(0, min(1, (abs(v) - 100) / 200))))
+
+
 class Moteur:
     """Un Stockfish sur un seul cœur. On en lance plusieurs pour aller plus vite."""
 
@@ -41,7 +61,7 @@ class Moteur:
                                           universal_newlines=True, bufsize=1, **options)
         self.variantes = 1
         self.dire('uci')
-        self.attendre('uciok')
+        self.ancien = any(re.match(r'id name Stockfish 17\b', ligne) for ligne in self.attendre('uciok'))
         self.dire('setoption name Threads value 1')
         self.dire('setoption name Hash value 64')
         self.dire('isready')
@@ -75,7 +95,8 @@ class Moteur:
                 mots = ligne.split()
                 i = mots.index('score')
                 rang = int(mots[mots.index('multipv') + 1]) if 'multipv' in mots else 1
-                suites[rang] = {'t': mots[i + 1], 'v': int(mots[i + 2]), 'pv': mots[mots.index('pv') + 1:]}
+                genre, valeur = mots[i + 1], int(mots[i + 2])
+                suites[rang] = {'t': genre, 'v': comme_stockfish_19(valeur) if genre == 'cp' and self.ancien else valeur, 'pv': mots[mots.index('pv') + 1:]}
         return [suites[rang] for rang in sorted(suites)]
 
     def fermer(self):
@@ -91,7 +112,7 @@ class Equipe:
 
     def __init__(self, chemin, nombre):
         if not chemin:
-            raise StockfishAbsent('Stockfish est introuvable sur cet ordinateur.')
+            raise StockfishAbsent('Stockfish est introuvable.')
         self.chemin, self.nombre, self.moteurs, self.libres = chemin, nombre, [], queue.Queue()
 
     def __enter__(self):

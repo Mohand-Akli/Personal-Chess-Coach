@@ -1,6 +1,6 @@
 """Le coach lui-même : tes réglages, tes parties, les analyses en cours. La page lui parle à travers serveur.py.
 
-Tout est rangé dans le dossier « donnees », sur ton ordinateur :
+Tout est rangé dans le dossier « donnees », sur ton appareil :
 - reglages.json : ton pseudo et les joueurs à ignorer ;
 - joueurs/<pseudo>/historique.json : une ligne par partie jouée ;
 - joueurs/<pseudo>/parties/<id>.json : les parties analysées ;
@@ -76,6 +76,7 @@ class Coach:
         self.file = collections.deque()      # parties à analyser, dans l'ordre des demandes
         self.tache = {'faites': 0}
         self.occupe = False                  # une analyse est en cours, une seule à la fois
+        self.signaler = lambda faites, restantes: None      # l'application Android y branche sa notification
         self._charger(self.reglages.get('pseudo'))
 
     # ------------------------------------------------------------ le joueur
@@ -318,6 +319,7 @@ class Coach:
         """Analyse les parties de la file, l'une après l'autre."""
         while True:
             with self.verrou:
+                self.signaler(self.tache['faites'], len(self.file))
                 if not self.file:
                     self.occupe = False
                     return
@@ -348,7 +350,7 @@ class Coach:
 
         h = next(h for h in self.historique if h['id'] == i)
         g = self._retrouver(h)
-        d = analyse.analyser(g, self.pseudo, self.livre, self.stockfish, progres, moteurs=max(1, min(6, (os.cpu_count() or 4) // 2 + 1)))
+        d = analyse.analyser(g, self.pseudo, self.livre, self.stockfish, progres, moteurs=moteur.combien())
         f = analyse.fiche(d, self.pseudo, compte=not h['exclu'], officiel=g.get('accuracies'))
         with self.verrou:
             ecrire(self._du_joueur('parties', i + '.json'), f)
@@ -358,7 +360,7 @@ class Coach:
     def etat(self):
         """Tout ce dont la page a besoin, sauf le détail des parties."""
         with self.verrou:
-            e = {'stockfish': bool(self.stockfish), 'systeme': {'darwin': 'mac', 'win32': 'windows'}.get(sys.platform, 'linux'),
+            e = {'stockfish': bool(self.stockfish), 'systeme': {'darwin': 'mac', 'win32': 'windows', 'android': 'android'}.get(sys.platform, 'linux'),
                  'pseudo': self.pseudo, 'exclus': self.reglages.get('exclus', []), 'lecture': self.lecture}
             if not self.pseudo or not self.historique:
                 return e

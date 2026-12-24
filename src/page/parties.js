@@ -1,5 +1,5 @@
 // « Mes parties » : la liste. Un clic ouvre la partie, et la fait d'abord analyser si besoin.
-import {$, RESULTATS, S, api, badge, boutonAnalyses, icone, jour, nombre, pluriel, poser, propre, quand, relire} from './commun.js';
+import {$, RESULTATS, S, api, badge, boutonAnalyses, icone, jour, nombre, patience, pluriel, poser, propre, quand, relire, telephone} from './commun.js';
 
 const L = {cadence: null, resultat: 'tout', limite: 40};
 const FILTRES = [['tout', 'Toutes'], ['V', 'Victoires'], ['D', 'Défaites'], ['N', 'Nulles']];
@@ -29,11 +29,11 @@ export function dessiner() {
   const {liste, disc} = S.etat, choisies = liste.filter(p => (!L.cadence || p.d === L.cadence) && (L.resultat === 'tout' || p.r === L.resultat));
   const analysees = liste.filter(p => p.t != null).length, titre = L.cadence ? `Tes parties ${L.cadence === 'rapide' ? 'rapides' : 'de ' + L.cadence}` : 'Tes parties';
   const debut = S.etat.stockfish && analysees < 10 && Object.values(disc).some(d => d.a_analyser) ? `<div class="boite"><h2>Pour commencer</h2>
-    <p>Fais analyser tes 20 dernières parties : tes erreurs, tes conseils et ton ouverture apparaîtront au fur et à mesure. Compte quelques minutes.</p>
+    <p>Fais analyser tes 20 dernières parties : tes erreurs, tes conseils et ton ouverture apparaîtront au fur et à mesure. ${patience()}</p>
     <div>${boutonAnalyses('', 'mes 20 dernières parties')}</div></div>` : '';
   poser($('#vue'), `<div class="wrap">
     <div class="bx"><h1>${icone(L.cadence)}${titre}</h1>
-      <p>Clique sur une partie pour l’ouvrir. La première fois, Stockfish l’analyse : compte une vingtaine de secondes, ou un peu plus sur un ordinateur ancien.</p>
+      <p>Clique sur une partie pour l’ouvrir. La première fois, Stockfish l’analyse : compte ${telephone() ? 'de dix secondes à deux minutes, selon ton téléphone' : 'une vingtaine de secondes, ou un peu plus sur un ordinateur ancien'}.</p>
       <div class="seg" role="group" aria-label="Filtrer">${FILTRES.map(([k, nom]) =>
         `<button type="button" data-resultat="${k}" aria-pressed="${L.resultat === k}">${nom}</button>`).join('')}${
         L.cadence ? `<button type="button" data-cadence="${L.cadence}">Voir les trois cadences</button>` : ''}</div></div>

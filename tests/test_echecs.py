@@ -53,6 +53,9 @@ class Coups(unittest.TestCase):
 
         self.assertEqual(cle('d4 d5 c4 e6 Nc3'), cle('c4 e6 Nc3 d5 d4'))
 
+    def test_le_trait_et_les_roques_distinguent_deux_positions(self):
+        self.assertEqual(len({Position(ROQUES.replace('w KQkq', suite)).cle() for suite in ('w KQkq', 'b KQkq', 'w Kkq', 'w -')}), 4)
+
 
 class Parties(unittest.TestCase):
     def test_partie_avec_pendule(self):

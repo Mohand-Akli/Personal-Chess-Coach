@@ -171,6 +171,14 @@ class FileDAnalyses(AvecUnCoach):
         self.assertEqual(self.coach.etat()['disc']['blitz']['n'], 2)
         self.assertTrue(lire(os.path.join(self.dossier, 'joueurs', 'joueur', 'parties', '4.json'))['m'])
 
+    def test_l_avancement_est_signale_a_l_application(self):
+        signaux = []
+        self.coach.signaler = lambda faites, restantes: signaux.append((faites, restantes))
+        self.feu_vert.set()
+        self.coach.demander(['4', '3'])
+        attendre(lambda: not self.coach.occupe)
+        self.assertEqual(signaux, [(0, 2), (1, 1), (2, 0)])
+
     def test_arreter_puis_reprendre(self):
         self.coach.demander(['4', '3'])
         attendre(lambda: self.commencees)

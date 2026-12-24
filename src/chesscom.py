@@ -3,10 +3,7 @@ import gzip
 import http.client
 import json
 import re
-import ssl
 import time
-import urllib.error
-import urllib.request
 import zlib
 
 from .echecs import DEPART
@@ -17,7 +14,7 @@ CADENCES = {'rapid': 'rapide', 'blitz': 'blitz', 'bullet': 'bullet'}
 ATTENTES = (2, 6, 15)      # secondes avant de redemander, quand chess.com répond « trop de demandes »
 
 CERTIFICATS = ('Python ne trouve pas les certificats qui sécurisent la connexion à chess.com. Sur Mac, ouvre le dossier « Python » dans Applications '
-               'et lance « Install Certificates.command ». Ailleurs, vérifie la date de ton ordinateur.')
+               'et lance « Install Certificates.command ». Ailleurs, vérifie la date de ton appareil.')
 
 
 class Injoignable(RuntimeError):
@@ -34,6 +31,7 @@ def pseudo_valide(pseudo):
 
 def demander(chemin, delai=20):
     """La réponse de l'API, ou None si elle n'existe pas (404)."""
+    import ssl, urllib.error, urllib.request      # ici, et pas plus haut : longs à charger sur un téléphone, ils feraient attendre la page
     requete = urllib.request.Request(API + chemin, headers=ENTETES)
     for attente in ATTENTES + (None,):
         try:

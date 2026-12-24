@@ -157,7 +157,7 @@ class LeServeur(unittest.TestCase):
                 lien.request(methode, chemin, b'{}' if methode == 'POST' else None)
                 reponse = lien.getresponse()
                 self.assertEqual(reponse.status, 500)
-                self.assertIn('dossier protégé', json.loads(reponse.read())['erreur'])
+                self.assertRegex(json.loads(reponse.read())['erreur'], r'dossier protégé\. Le détail est dans la fenêtre')
                 self.assertIn('Traceback', journal.getvalue())
 
     def test_un_autre_programme_sur_le_port(self):

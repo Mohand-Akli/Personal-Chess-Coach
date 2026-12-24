@@ -1,5 +1,4 @@
-"""Le petit serveur local : il donne la page au navigateur et transmet ses demandes au coach. Il n'est visible que depuis cet ordinateur."""
-import argparse
+"""Le petit serveur local : il donne la page au navigateur et transmet ses demandes au coach. Il n'est visible que depuis cet appareil."""
 import http.client
 import json
 import os
@@ -7,15 +6,13 @@ import re
 import sys
 import threading
 import traceback
-import urllib.request
-import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .chesscom import Injoignable
 from .suivi import Coach, Refus
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'page')
-GENRES = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript'}
+GENRES = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.txt': 'text/plain'}
 PORT = 8765
 # La page n'a le droit de charger que ses propres fichiers, les deux polices de Google et les photos de profil de chess.com.
 POLITIQUE = ("default-src 'none'; script-src 'self'; connect-src 'self'; img-src data: https://images.chesscomfiles.com; "
@@ -30,6 +27,7 @@ def edition():
 
 class Reponse(BaseHTTPRequestHandler):
     coach = None
+    cle = None      # sur un téléphone, la page doit la présenter (voir telephone.py)
     protocol_version = 'HTTP/1.1'
 
     def log_message(self, *details):
@@ -51,10 +49,11 @@ class Reponse(BaseHTTPRequestHandler):
             pass
 
     def local(self):
-        """N'accepte que la page ouverte sur cet ordinateur, pas un site qui viserait ce port."""
+        """N'accepte que la page du coach : ni un site qui viserait ce port, ni une autre application du téléphone."""
         port = self.server.server_address[1]
         hotes, origine = ('localhost:%d' % port, '127.0.0.1:%d' % port), self.headers.get('Origin')
-        if self.headers.get('Host') in hotes and (origine is None or origine in ['http://' + h for h in hotes]):
+        connue = self.cle is None or 'cle=' + self.cle in (self.headers.get('Cookie') or '').split('; ')
+        if connue and self.headers.get('Host') in hotes and (origine is None or origine in ['http://' + h for h in hotes]):
             return True
         self.envoyer({'erreur': 'Accès refusé.'}, code=403)
         return False
@@ -77,7 +76,8 @@ class Reponse(BaseHTTPRequestHandler):
             self.envoyer({'erreur': str(e)}, code=502)
         except Exception as e:
             traceback.print_exc()
-            self.envoyer({'erreur': 'Le coach a rencontré un problème : %s. Le détail est dans la fenêtre où il tourne.' % (str(e) or repr(e))}, code=500)
+            detail = '' if sys.platform == 'android' else ' Le détail est dans la fenêtre où il tourne.'
+            self.envoyer({'erreur': 'Le coach a rencontré un problème : %s.%s' % (str(e) or repr(e), detail)}, code=500)
 
     def donner(self):
         chemin = self.path.split('?')[0]
@@ -135,13 +135,15 @@ class Reponse(BaseHTTPRequestHandler):
         return {'stockfish': bool(self.coach.chercher_stockfish())}
 
 
-# ---------------------------------------------------------------- lancement
+# ---------------------------------------------------------------- lancement sur un ordinateur
+# Les modules qui ne servent qu'ici sont importés sur place : un téléphone démarre plus vite sans eux.
 class Serveur(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = sys.platform != 'win32'      # sous Windows, cette option laisserait deux programmes prendre le même port
 
 
 def deja_lance(port):
+    import urllib.request
     try:
         with urllib.request.urlopen('http://127.0.0.1:%d/api/ping' % port, timeout=1) as f:
             return json.load(f) == {'coach': True}
@@ -155,10 +157,12 @@ def ouvrir(adresse, navigateur=None):
         import subprocess
         if subprocess.run(['/usr/bin/open', '-a', navigateur, adresse], stderr=subprocess.DEVNULL).returncode == 0:
             return
+    import webbrowser
     webbrowser.open(adresse)
 
 
 def main():
+    import argparse
     options = argparse.ArgumentParser(description='Ton coach d’échecs personnel, sur ton ordinateur.')
     options.add_argument('--port', type=int, help='port du serveur (%d par défaut)' % PORT)
     options.add_argument('--sans-ouvrir', action='store_true', help='ne pas ouvrir le navigateur')

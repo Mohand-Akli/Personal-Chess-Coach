@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rien ne part dans le cloud. Si tu passes à un nouveau téléphone, tes analyses te suivent. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="donnees" />
+    </device-transfer>
+</data-extraction-rules>
