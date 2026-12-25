@@ -21,6 +21,7 @@ jobs:
         include:
           - {browser: chrome, os: windows-latest}
           - {browser: edge, os: windows-latest}
+          - {browser: iphone, os: windows-latest}      # Chrome posing as an iPhone, where the app shows how to install it
           - {browser: firefox, os: ubuntu-latest}
     steps: &steps
       - uses: actions/checkout@v7
@@ -40,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [safari, iphone]      # iphone: Safari on a simulated iPhone
+        browser: [safari]
     steps: *steps
 
   publish:

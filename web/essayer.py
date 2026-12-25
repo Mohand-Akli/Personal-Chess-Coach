@@ -27,12 +27,14 @@ TYPES = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript; charset=utf
          'json': 'application/json; charset=utf-8', 'txt': 'text/plain; charset=utf-8', 'wasm': 'application/wasm', 'webmanifest': 'application/manifest+json',
          'png': 'image/png', 'zip': 'application/zip'}
 CHROMIUM = ['--headless=new', '--no-first-run', '--no-default-browser-check', '--user-data-dir={profil}']
+CHROME = r'C:\Program Files\Google\Chrome\Application\chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', 'google-chrome'
+IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1'
 NAVIGATEURS = {
-    'chrome': (CHROMIUM, r'C:\Program Files\Google\Chrome\Application\chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', 'google-chrome'),
+    'chrome': (CHROMIUM, *CHROME),
+    'iphone': (CHROMIUM + ['--user-agent=' + IPHONE], *CHROME),      # Chrome s'y présente comme un iPhone : un vrai iPhone simulé étouffe les Mac de GitHub pendant dix minutes
     'edge': (CHROMIUM, r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', 'microsoft-edge'),
     'firefox': (['--headless', '--no-remote', '--profile', '{profil}'], r'C:\Program Files\Mozilla Firefox\firefox.exe', '/Applications/Firefox.app/Contents/MacOS/firefox', 'firefox'),
     'safari': (['-a', 'Safari'], '/usr/bin/open'),
-    'iphone': (['simctl', 'openurl', 'booted'], 'xcrun'),
 }
 
 
@@ -131,19 +133,7 @@ def servir(classe):
     return 'http://127.0.0.1:%d' % serveur.server_address[1]
 
 
-def allumer_iphone():
-    """Un iPhone simulé, fourni avec Xcode. S'il n'y en a pas déjà un d'allumé, c'est celui du système le plus récent."""
-    try:
-        liste = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', '-j', 'devices', 'available', 'iPhone']))['devices']
-        iphone = max((i['state'] == 'Booted', systeme, i['udid']) for systeme, iphones in liste.items() for i in iphones)[-1]
-    except (OSError, subprocess.CalledProcessError, ValueError):
-        raise SystemExit('Il faut un Mac avec Xcode, et un iPhone dans son simulateur.')
-    subprocess.check_call(['xcrun', 'simctl', 'bootstatus', iphone, '-b'], stdout=subprocess.DEVNULL)
-
-
 def ouvrir(navigateur, adresse, profil):
-    if navigateur == 'iphone':
-        allumer_iphone()
     options, *chemins = NAVIGATEURS[navigateur]
     programme = next(filter(None, map(shutil.which, chemins)), None)
     if not programme:

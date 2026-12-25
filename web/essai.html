@@ -73,7 +73,7 @@ const gardien = () => navigator.serviceWorker.getRegistration('/Personal-Chess-C
 async function jusqua(verifier, delai = 90) {
   for (const fin = Date.now() + delai * 1000; Date.now() < fin; await attendre(50)) if (await verifier()) return;
   const g = await gardien();
-  throw Error(`rien après ${delai} secondes. Version en service : ${g?.active?.state}, qui attend : ${g?.waiting?.state}, qui s’installe : ${g?.installing?.state}`);
+  throw Error(`rien après ${delai} secondes. La page dit : « ${f.dit('#info')} ${f.dit('#vue')} ». Version en service : ${g?.active?.state}, qui attend : ${g?.waiting?.state}, qui s’installe : ${g?.installing?.state}`);
 }
 
 // Ce que le navigateur garde du coach : une base de données, avec une ligne par fichier.
