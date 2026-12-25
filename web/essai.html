@@ -118,6 +118,15 @@ async function essayer() {
     await envoyer('/ordre', {coupures: ['sw.js', 'pyodide/pyodide.asm.wasm']});
     await f.recharger();
     await jusqua(() => f.dit('#info').includes('pas pu démarrer'), 20);
+    f.fermer();
+  });
+  await etape('Un démarrage sans fin peut être relancé', async () => {
+    await envoyer('/ordre', {coupures: ['sw.js'], muets: ['pyodide/pyodide.asm.wasm']});      // coupé jusqu'ici, il n'est en réserve nulle part
+    f = new Fenetre();
+    await f.jusqua(() => f.$('#relancer'));
+    await envoyer('/ordre', {muets: []});
+    f.$('#relancer').click();
+    await f.jusqua(() => f.$('[name=pseudo]'), 60);
     await envoyer('/ordre', {coupures: []});
     f.fermer();
   });

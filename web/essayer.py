@@ -51,7 +51,7 @@ class Reponse(BaseHTTPRequestHandler):
 
 class Site(Reponse):
     """Les fichiers du site, et les ordres de la page d'essai."""
-    versions, version, panne, coupures, recits = [], 0, False, [], queue.Queue()      # coupures : les fichiers qui n'arrivent pas
+    versions, version, panne, coupures, muets, recits = [], 0, False, [], [], queue.Queue()      # coupures et muets : les fichiers qui n'arrivent pas, et ceux qui se font attendre sans fin
 
     def do_GET(self):
         chemin = self.path.split('?')[0]
@@ -59,7 +59,10 @@ class Site(Reponse):
             with open(os.path.join(ICI, 'essai.html'), 'rb') as f:
                 return self.repondre(200, f.read(), content_type=TYPES['html'])
         nom = chemin[len(RACINE):] or 'index.html'
-        if Site.panne or nom in Site.coupures:
+        attendu = nom in Site.muets
+        while nom in Site.muets:
+            time.sleep(.1)
+        if attendu or Site.panne or nom in Site.coupures:
             return self.raccrocher()
         contenu = self.versions[Site.version].get(nom) if chemin.startswith(RACINE) else None
         if contenu is None:
@@ -77,7 +80,7 @@ class Site(Reponse):
         if self.path == '/recit':
             self.recits.put(recu)
         elif self.path == '/ordre':
-            Site.version, Site.panne, Site.coupures = [recu.get(nom, getattr(Site, nom)) for nom in ('version', 'panne', 'coupures')]
+            Site.version, Site.panne, Site.coupures, Site.muets = [recu.get(nom, getattr(Site, nom)) for nom in ('version', 'panne', 'coupures', 'muets')]
             if recu.get('partie'):
                 ChessCom.client.ajouter(99, int(time.time()) - 10)
         self.repondre(200)
@@ -164,7 +167,7 @@ def main():
     options = options.parse_args()
     for numero in range(1, 5):
         ChessCom.client.ajouter(numero, int(time.time()) - numero * 40 * JOUR)      # une par mois, ou presque
-    composants, essai = construire.composants(), [('chesscom.py', construire.CHESSCOM, servir(ChessCom))]
+    composants, essai = construire.composants(), [('chesscom.py', construire.CHESSCOM, servir(ChessCom)), ('navigateur.js', '}, 25000);', '}, 3000);')]      # l'essai est plus impatient
     nouveautes = [('index.html', '>Mon coach échecs</p>', '>Mon coach échecs, version 2</p>'), ('parties.js', "'Tes parties'", "'Tes parties, version 2'")]
     Site.versions = [construire.fabriquer(composants, essai), construire.fabriquer(composants, essai + nouveautes)]
     profil = tempfile.mkdtemp()
