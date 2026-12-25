@@ -4,6 +4,10 @@ This application turns your chess.com games into a personal chess coach that run
 
 <br>
 
+<a href="https://www.linkedin.com/in/mohand-akli-zidani" target="_blank">
+<img src="https://img.shields.io/badge/LinkedIn-0077B5?&style=for-the-badge&logo=linkedin&logoColor=white" alt="linkedin" style="margin-bottom: 5px;" />
+</a>
+
 <a href="https://mohand-akli.github.io/Personal-Chess-Coach/">
 <img src="https://img.shields.io/badge/Install_on_Mac_or_Windows-81B64C?style=for-the-badge" alt="Install on Mac or Windows" height="42" />
 </a>
@@ -16,9 +20,7 @@ This application turns your chess.com games into a personal chess coach that run
 
 <br>
 
-<a href="https://www.linkedin.com/in/mohand-akli-zidani" target="_blank">
-<img src="https://img.shields.io/badge/LinkedIn-0077B5?&style=for-the-badge&logo=linkedin&logoColor=white" alt="linkedin" style="margin-bottom: 5px;" />
-</a>
+
 
 <br>
 
