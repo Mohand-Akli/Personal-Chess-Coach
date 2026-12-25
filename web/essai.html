@@ -30,7 +30,7 @@ class Fenetre {
     return this.$(selecteur)?.textContent.replace(/\s+/g, ' ').trim() ?? '';
   }
 
-  async jusqua(verifier, delai = 40) {
+  async jusqua(verifier, delai = 90) {      // de quoi laisser le coach redemander à chess.com, sur un appareil très lent
     const debut = Date.now();
     while (Date.now() < debut + delai * 1000 && !this.dit('#info').includes('pas pu')) {
       if (verifier()) return;
@@ -70,7 +70,7 @@ async function etape(nom, faire) {
 
 // Ce qui garde le site sur l'appareil (sw.js) : sa version en service, et celle qui attend la fermeture des fenêtres.
 const gardien = () => navigator.serviceWorker.getRegistration('/Personal-Chess-Coach/');
-async function jusqua(verifier, delai = 40) {
+async function jusqua(verifier, delai = 90) {
   for (const fin = Date.now() + delai * 1000; Date.now() < fin; await attendre(50)) if (await verifier()) return;
   const g = await gardien();
   throw Error(`rien après ${delai} secondes. Version en service : ${g?.active?.state}, qui attend : ${g?.waiting?.state}, qui s’installe : ${g?.installing?.state}`);
@@ -128,13 +128,13 @@ async function essayer() {
     const figee = f.cadre.contentDocument;
     f.$('#relancer').click();
     await jusqua(() => f.cadre.contentDocument !== figee);
-    await f.jusqua(() => f.$('[name=pseudo]'), 60);
+    await f.jusqua(() => f.$('[name=pseudo]'));
     await envoyer('/ordre', {coupures: []});
     f.fermer();
   });
   await etape('Première ouverture', async () => {
     f = new Fenetre();
-    await f.jusqua(() => f.$('[name=pseudo]'), 60);
+    await f.jusqua(() => f.$('[name=pseudo]'));
     const doigt = matchMedia('(pointer: coarse)').matches, pret = f.$('[name=pseudo]') === f.cadre.contentDocument.activeElement;
     if (doigt === pret) throw Error(doigt ? 'le clavier sort tout seul, et la page glisse sous le doigt' : 'il faut cliquer avant de taper son pseudo');
   });
@@ -168,7 +168,7 @@ async function essayer() {
     f.$('[data-partie="1"]').click();
     if (wakeLock) await f.jusqua(() => ecran.length);
     f.cadre.contentDocument.dispatchEvent(new Event('visibilitychange'));      // comme au retour d'une autre application
-    await f.jusqua(() => f.dit('#coups').includes('Td8#'), 90);
+    await f.jusqua(() => f.dit('#coups').includes('Td8#'));
     if (wakeLock && ecran.join() !== 'screen,fini,screen,fini') throw Error(`la page a demandé : « ${ecran} »`);
   });
   await etape('Tout est encore là après un rechargement', async () => {
