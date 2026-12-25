@@ -76,6 +76,33 @@ async function jusqua(verifier, delai = 40) {
   throw Error(`rien après ${delai} secondes. Version en service : ${g?.active?.state}, qui attend : ${g?.waiting?.state}, qui s’installe : ${g?.installing?.state}`);
 }
 
+// Ce que le navigateur garde du coach : une base de données, avec une ligne par fichier.
+const resultat = demande => new Promise((suite, echec) => Object.assign(demande, {onsuccess: () => suite(demande.result), onerror: () => echec(demande.error)}));
+const fichiers = mode => base.transaction('FILE_DATA', mode).objectStore('FILE_DATA');
+let base, disparus = 0;
+
+// Coach fermé, ajoute de quoi rendre sa prochaine lecture longue, comme après des années d'utilisation.
+async function garnir() {
+  const timestamp = new Date();
+  fichiers('readwrite').put({timestamp, mode: 0o40777}, '/donnees/essai');
+  fichiers('readwrite').put({timestamp, mode: 0o100666, contents: new Uint8Array(3e7)}, '/donnees/essai/gros');
+}
+
+// Compte les fichiers sans arrêt, dans un fil à part. S'il en manque, même un instant, fermer la fenêtre à ce moment-là les ferait perdre.
+let veilleur;
+function veiller() {
+  veilleur = new Worker(URL.createObjectURL(new Blob([`
+    let avant = 0;
+    const base = indexedDB.open('/donnees');
+    const compter = () => base.result.transaction('FILE_DATA').objectStore('FILE_DATA').count().onsuccess = ({target: {result}}) => {
+      if (result < avant) postMessage(avant - result);
+      avant = result;
+      compter();
+    };
+    base.onsuccess = compter;`])));
+  veilleur.onmessage = ({data}) => { disparus = Math.max(disparus, data); };
+}
+
 let f, autre;
 
 async function essayer() {
@@ -113,6 +140,8 @@ async function essayer() {
     await f.jusqua(() => f.dit('#coups').includes('Td8#'), 90);
   });
   await etape('Tout est encore là après un rechargement', async () => {
+    base = await resultat(indexedDB.open('/donnees'));
+    for (let i = 0; i < 100 && !await resultat(fichiers('readonly').count('/donnees/joueurs/joueur/parties/1.json')); i++) await attendre(50);      // enregistrer prend un instant
     await f.recharger();
     await f.jusqua(() => f.parties() === 4 && f.dit('#p1').includes('Précision'));
   });
@@ -124,6 +153,8 @@ async function essayer() {
   await etape('Le coach s’ouvre sans connexion', async () => {
     await envoyer('/ordre', {panne: true});
     f.fermer();
+    await garnir();
+    veiller();
     f = new Fenetre();
     await f.jusqua(() => f.parties() === 5);
     await envoyer('/ordre', {panne: false});
@@ -148,6 +179,9 @@ async function essayer() {
     const versions = ['.marque', 'h1'].map(ou => f.dit(ou).includes('version 2') ? 2 : 1);      // un texte de index.html, un autre de parties.js
     if (versions.includes(1)) throw Error(`version ${versions.join(' et ')}`);
   });
+  await etape('Aucun fichier ne disparaît, même un instant', async () => {
+    if (disparus) throw Error(`il en a manqué ${disparus} pendant une ouverture`);
+  });
   await etape('Aucune erreur dans les pages', async () => {
     if (anomalies.size) throw Error([...anomalies].join(' ; '));
   });
@@ -157,6 +191,8 @@ async function essayer() {
 async function nettoyer() {
   f?.fermer();
   autre?.fermer();
+  veilleur?.terminate();
+  base?.close();
   localStorage.clear();
   await (await gardien())?.unregister();
   await caches.delete('coach');

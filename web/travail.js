@@ -69,8 +69,10 @@ async function demarrer() {
   FS.mkdirTree('/coach/src');
   for (const [nom, texte] of Object.entries(fichiers)) FS.writeFile('/coach/src/' + nom, texte);
   FS.mkdir('/donnees');      // gardé par le navigateur : chaque fichier écrit y reste
-  FS.mount(FS.filesystems.IDBFS, {autoPersist: true}, '/donnees');
+  const {mount} = FS.mount(FS.filesystems.IDBFS, {autoPersist: true}, '/donnees');
+  mount.idbPersistState = 'lecture';      // rien ne s'enregistre avant la fin de la lecture : ce qui n'est pas encore lu serait effacé
   await new Promise((suite, echec) => FS.syncfs(true, erreur => erreur ? echec(erreur) : suite()));
+  mount.idbPersistState = 0;
   python.runPython('import sys; sys.path.insert(0, "/coach")');
   const web = python.pyimport('src.web');
   web.demarrer('/donnees', echanger, () => avance, () => new Stockfish(), navigator.hardwareConcurrency || 4);
