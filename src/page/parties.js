@@ -33,7 +33,7 @@ export function dessiner() {
     <div>${boutonAnalyses('', 'mes 20 dernières parties')}</div></div>` : '';
   poser($('#vue'), `<div class="wrap">
     <div class="bx"><h1>${icone(L.cadence)}${titre}</h1>
-      <p>Clique sur une partie pour l’ouvrir. La première fois, Stockfish l’analyse : compte ${telephone() ? 'de dix secondes à deux minutes, selon ton téléphone' : 'une vingtaine de secondes, ou un peu plus sur un ordinateur ancien'}.</p>
+      <p>Clique sur une partie pour l’ouvrir. La première fois, Stockfish l’analyse : compte ${telephone() ? 'de dix secondes à deux minutes, selon ton téléphone' : 'une vingtaine de secondes, ou un peu plus sur un appareil ancien'}.</p>
       <div class="seg" role="group" aria-label="Filtrer">${FILTRES.map(([k, nom]) =>
         `<button type="button" data-resultat="${k}" aria-pressed="${L.resultat === k}">${nom}</button>`).join('')}${
         L.cadence ? `<button type="button" data-cadence="${L.cadence}">Voir les trois cadences</button>` : ''}</div></div>

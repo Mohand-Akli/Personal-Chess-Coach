@@ -1,11 +1,14 @@
 # Personal Chess Coach
 
-This application turns your chess.com games into a personal chess coach that runs on your own computer or phone. It reads your public games, analyzes them with Stockfish, labels every move the way chess.com does, shows the best move with an arrow, and tells you what to work on to reach your next rating milestone. It installs in one click, and needs no password and no subscription.
+This application turns your chess.com games into a personal chess coach that runs on your own computer or phone. It reads your public games, analyzes them with Stockfish, labels every move the way chess.com does, shows the best move with an arrow, and tells you what to work on to reach your next rating milestone. It installs in seconds, and needs no password and no subscription.
 
 <br>
 
 <a href="https://mohand-akli.github.io/Personal-Chess-Coach/">
 <img src="https://img.shields.io/badge/Install_on_Mac_or_Windows-81B64C?style=for-the-badge" alt="Install on Mac or Windows" height="42" />
+</a>
+<a href="https://mohand-akli.github.io/Personal-Chess-Coach/">
+<img src="https://img.shields.io/badge/Install_on_iPhone_or_iPad-234669?style=for-the-badge&logo=apple&logoColor=white" alt="Install on iPhone or iPad" height="42" />
 </a>
 <a href="https://github.com/Mohand-Akli/Personal-Chess-Coach/releases/latest/download/coach-echecs.apk">
 <img src="https://img.shields.io/badge/Install_on_Android-4B7399?style=for-the-badge&logo=android&logoColor=white" alt="Install on Android" height="42" />
@@ -33,13 +36,15 @@ This application turns your chess.com games into a personal chess coach that run
 ## Prerequisites
 - A chess.com username with public bullet, blitz or rapid games
 - On a computer: Mac, Windows or Linux, with a recent version of Chrome, Edge or Safari
-- On a phone: Android 8 or newer, with a 64-bit processor
+- On an iPhone or iPad: iOS 16.4 or newer
+- On an Android phone: Android 8 or newer, with a 64-bit processor
 
 Nothing else to install: Stockfish, the free chess engine, is inside the app.
 
 ## Key Features
 - **One-Click Installation:** Install the coach from a web page, without a terminal and without a security warning. It then has its own icon and window, opens without a connection and updates itself (`web/`).
-- **Android App:** Get the same coach on a phone. Analyses go on when the screen is off (`android/`, `telephone.py`).
+- **iPhone and iPad App:** Add the same coach to the home screen, without the App Store and without an account. It opens full screen, and works offline after the first launch (`web/`).
+- **Android App:** Get the same coach on an Android phone. Analyses go on when the screen is off (`android/`, `telephone.py`).
 - **Game Import:** Read every bullet, blitz and rapid game of a player from the public chess.com API. After that, come back to the page when a game ends: it appears by itself, most of the time within seconds (`chesscom.py`, `guet.py`).
 - **Game Review:** Evaluate each position with Stockfish and give each move one of the 11 chess.com labels, from *Brilliant* to *Blunder*, with an evaluation graph, an accuracy score and the best move as an arrow (`analyse.py`, `moteur.py`).
 - **Brilliant Moves:** Recognize a real sacrifice, even when the piece can only be taken later or the opponent does better to leave it (`analyse.py`).
@@ -102,7 +107,15 @@ That is all. The coach now has its own icon and window, and opens like any other
 You can also use the page without installing anything. In other browsers:
 - **Safari on a Mac:** in the **File** menu, choose **Add to Dock** (macOS Sonoma or newer).
 - **Firefox:** the page works, but Chrome or Edge is needed to install it as an app.
-- **iPhone and iPad:** in Safari, tap **Share**, then **Add to Home Screen**. This has not been tried on a real device yet.
+
+### On an iPhone or an iPad
+
+1. In Safari, open **[mohand-akli.github.io/Personal-Chess-Coach](https://mohand-akli.github.io/Personal-Chess-Coach/)**, or scan this code with the Camera app:
+
+   <img src="docs/qr-web.png" alt="QR code of the web app" width="180">
+
+2. Follow the three steps on the page: tap **Share**, then **Add to Home Screen**, then **Add**.
+3. Open **Coach échecs** from your home screen and type your chess.com username.
 
 ### On an Android phone
 
@@ -161,12 +174,13 @@ After a game, come back to the coach: your new game appears by itself. The **Act
 - **Language:** The interface, the advice and the code comments are in French.
 - **Privacy:** Your games, settings and analyses stay on your device: in your browser for the web app, inside the app on a phone, and in the `donnees` folder when you run the source code. The coach only contacts chess.com, for public games and profile pictures, and Google Fonts, for the two fonts of the page. The web app also gets its own files and updates from GitHub Pages, the site that hosts it.
 - **Web app:** The first launch downloads 8 MB, and the app then opens in a few seconds. Use one window at a time: the last one opened takes over. A new version is downloaded in the background, and used the next time you open the app. Clearing the data of the site in your browser also deletes your analyses.
-- **Safari:** It deletes the data of a page that you have not visited for a week. Adding the coach to the Dock avoids this.
+- **Safari:** It deletes the data of a page that you have not visited for a week. Adding the coach to the Dock, or to the home screen of an iPhone or iPad, avoids this.
+- **iPhone and iPad:** Apple does not let a web page install itself, so the page shows the steps for your version of iOS. The installed app has its own data: deleting its icon deletes your analyses. An analysis pauses when you leave the app or when the display turns off. From iOS 18.4, the app keeps the display on until the analysis is done. This version has been tried on simulated iPhones and iPads, not yet on a real one.
 - **Estimates:** chess.com does not publish its accuracy formula. The one used here was tuned on 209 games with official figures, and is about 4 points away from them on average. The labels follow the [rules published by chess.com](https://support.chess.com/en/articles/8572705-how-are-moves-classified-what-is-a-blunder-or-brilliant-etc), but some moves may get a different one. When a game has already been reviewed on chess.com, the coach shows the official accuracy. These settings are made for Stockfish 19: the evaluations of Stockfish 17, the version inside the Android app, are first converted to the same scale. The web app uses the light version of Stockfish 19 made for browsers. On 14 test games, it found 126 of the 139 serious mistakes seen by the full version, which itself finds 130 of them when it analyzes the same games again.
 - **Phone and computer:** They do not share their analyses. The Android app contains Stockfish 17.1, as published by its authors. Uninstalling the app deletes its analyses. This Stockfish needs 4 KB memory pages, the default on current phones: it does not start on a phone switched to 16 KB pages in the developer options.
 - **Building the Android app:** Open the `android` folder in Android Studio, or run `sh gradlew assembleDebug` inside it (`gradlew.bat assembleDebug` on Windows). It needs a JDK 17 or newer, the Android SDK and Python 3.14. Stockfish is downloaded and checked during the build.
 - **Building the web app:** Run `python3 web/construire.py`: the result is in `web/site`. It downloads [Pyodide](https://pyodide.org), which runs Python in a browser, and [Stockfish.js](https://github.com/nmrugg/stockfish.js), and checks both.
-- **Tests:** Run `python3 -m unittest`. To try the web app in a real browser, run `python3 web/essayer.py chrome` (or `edge`, `firefox`, `safari`): it goes through the first launch, an analysis, a start without a connection and an update.
+- **Tests:** Run `python3 -m unittest`. To try the web app in a real browser, run `python3 web/essayer.py chrome` (or `edge`, `firefox`, `safari`, or `iphone`, which uses the simulated iPhone that comes with Xcode): it goes through the first launch, an analysis, a start without a connection and an update.
 - **Python from python.org on macOS:** If the source version cannot find the certificates needed to reach chess.com, open the Python folder in Applications and run `Install Certificates.command`.
 - **Another copy of Stockfish:** In the source version, set the `STOCKFISH` environment variable to the path of the program you want to use.
 - **Your own advice:** In the source version, a `conseils.json` file in `donnees/joueurs/<username>/` replaces the automatic texts. It looks like `{"disc": {"blitz": {...}}, "ouv": {...}}`: each time control uses the format returned by `src/conseils.py`, and the openings use the one returned by `src/repertoire.py`.

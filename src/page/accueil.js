@@ -4,9 +4,9 @@ import {$, S, api, navigateur, poser, propre, relire, telephone} from './commun.
 const formulaire = (pseudo, exclus, bouton) => `
   <form class="form" id="joueur">
     <label for="pseudo">Ton pseudo chess.com</label>
-    <input id="pseudo" name="pseudo" required minlength="3" maxlength="25" autocomplete="off" autocapitalize="off" spellcheck="false" value="${propre(pseudo)}">
+    <input id="pseudo" name="pseudo" required minlength="3" maxlength="25" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" value="${propre(pseudo)}">
     <label for="exclus">Joueurs à ignorer <span class="mut">(facultatif)</span></label>
-    <input id="exclus" name="exclus" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="aide" value="${propre(exclus.join(', '))}">
+    <input id="exclus" name="exclus" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="aide" value="${propre(exclus.join(', '))}">
     <p class="sm mut" id="aide">Un ami contre qui tu joues pour rire, par exemple. Sépare les pseudos par des virgules. Ces parties restent visibles, mais ne comptent pas dans tes statistiques.</p>
     <p class="faux" id="refus" role="alert"></p>
     <div><button class="b1">${bouton}</button></div>
@@ -31,6 +31,7 @@ function stockfish() {
 }
 
 const donnees = () => telephone() ? 'Dans l’application, sur ton téléphone. Si tu la désinstalles, elles s’effacent.'
+  : navigator.standalone ? 'Dans le coach, sur ton appareil. Si tu supprimes son icône de l’écran d’accueil, elles s’effacent.'      // un iPhone ou un iPad
   : navigateur() ? 'Sur ton appareil, gardées par ce navigateur. Si tu effaces les données du site, elles s’effacent aussi.'
   : 'Dans le dossier « donnees » du coach, sur ton ordinateur.';
 

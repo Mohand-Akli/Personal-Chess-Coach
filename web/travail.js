@@ -63,8 +63,18 @@ fetch('sw.js', {method: 'HEAD', cache: 'no-store'}).then(reponse => {
 }).catch(() => {});
 
 /* ---- Python ---- */
+// Quand son téléchargement est coupé, ou que le navigateur est trop ancien, Pyodide l'écrit dans la console et ne finit jamais. Ici, on l'apprend.
+const echecPython = new Promise((_, echec) => {
+  const {instantiateStreaming} = WebAssembly;
+  WebAssembly.instantiateStreaming = (...tout) => {
+    const suite = instantiateStreaming(...tout);
+    suite.catch(echec);
+    return suite;
+  };
+});
+
 async function demarrer() {
-  const [python, fichiers] = await Promise.all([loadPyodide(), fetch('coach.json').then(reponse => reponse.json())]);
+  const [python, fichiers] = await Promise.race([echecPython, Promise.all([loadPyodide(), fetch('coach.json').then(reponse => reponse.json())])]);
   const {FS} = python;
   FS.mkdirTree('/coach/src');
   for (const [nom, texte] of Object.entries(fichiers)) FS.writeFile('/coach/src/' + nom, texte);
@@ -81,12 +91,11 @@ async function demarrer() {
 
 const pret = demarrer();
 onmessage = async ({data: {numero, chemin, corps}}) => {
-  let reponse;
   try {
-    reponse = (await pret)(chemin, corps);
+    const reponse = (await pret)(chemin, corps);
+    postMessage({numero, ok: reponse.startsWith('200 '), texte: reponse.slice(4)});
   } catch (erreur) {
     console.error(erreur);
-    reponse = '500 ' + JSON.stringify({erreur: `Le coach n’a pas pu démarrer. Vérifie ta connexion et recharge la page, ou essaie avec une version récente de Chrome ou d’Edge. (${erreur?.message ?? erreur})`});
+    postMessage({numero, panne: String(erreur?.message ?? erreur)});
   }
-  postMessage({numero, ok: reponse.startsWith('200 '), texte: reponse.slice(4)});
 };

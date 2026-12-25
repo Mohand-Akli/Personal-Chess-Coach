@@ -36,10 +36,11 @@ jobs:
   try-on-mac:      # on its own, because GitHub sometimes has no Mac available: the web app is published anyway
     name: ${{ matrix.browser }}
     runs-on: macos-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
-        browser: [safari]
+        browser: [safari, iphone]      # iphone: Safari on a simulated iPhone
     steps: *steps
 
   publish:
