@@ -166,6 +166,13 @@ async function essayer() {
     await f.recharger();
     await f.jusqua(() => f.parties() === 4 && f.dit('#p1').includes('Précision'));
   });
+  if (sur === 'iPhone') await etape('Installé, le coach montre les licences sans se quitter', async () => {
+    Object.defineProperty(f.cadre.contentWindow.navigator, 'standalone', {value: true});
+    f.$('#roue').click();
+    await f.jusqua(() => f.$('[href="licences.txt"]'));
+    f.$('[href="licences.txt"]').click();
+    await f.jusqua(() => f.dit('#vue').includes('GNU GENERAL PUBLIC LICENSE'), 5);
+  });
   await etape('Une nouvelle partie s’affiche', async () => {
     await envoyer('/ordre', {partie: true});
     await f.recharger();
