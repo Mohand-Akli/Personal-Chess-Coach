@@ -45,6 +45,12 @@ class Reponse(BaseHTTPRequestHandler):
         if self.command != 'HEAD':
             self.wfile.write(contenu)
 
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionError:      # le navigateur a raccroché, par exemple parce que la page se recharge
+            pass
+
     def log_message(self, *details):
         pass
 
