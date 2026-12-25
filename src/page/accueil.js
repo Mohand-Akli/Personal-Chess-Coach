@@ -17,7 +17,7 @@ export function accueil() {
     <h1>Bienvenue</h1>
     <p>Donne ton pseudo chess.com. Le coach lit tes parties publiques, Stockfish cherche tes erreurs, et tout reste sur ton ${telephone() ? 'téléphone' : navigateur() ? 'appareil' : 'ordinateur'}. Aucun mot de passe n’est demandé.</p>
     ${formulaire('', [], 'Commencer')}</div>`);
-  $('#pseudo').focus();
+  if (!matchMedia('(pointer: coarse)').matches) $('#pseudo').focus();      // au doigt, le clavier sortirait tout seul et ferait glisser la page
 }
 
 // Stockfish est sous licence GPL : quand on le fournit, on dit où est sa licence et où est son code.
