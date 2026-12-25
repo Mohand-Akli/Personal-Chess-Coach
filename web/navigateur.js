@@ -24,7 +24,7 @@ async function guider() {
     <p>Le coach a besoin d’iOS 16.4, ou d’une version plus récente. La mise à jour se fait dans Réglages, Général, puis Mise à jour logicielle.</p>`
     : `<h1>Installe le coach sur ton ${apple}</h1>
     <ol class="guide"><li><p>${debut}</p></li>
-      <li><p>${version >= 26 ? `Touche ${derouler} « En voir plus », puis` : 'Plus bas dans la liste, choisis'} ${ajouter} « Sur l’écran d’accueil ».</p></li>
+      <li><p>${version >= 27 ? `Touche ${derouler} « En voir plus », puis` : 'Fais défiler la liste, puis choisis'} ${ajouter} « Sur l’écran d’accueil ».</p></li>
       <li><p>Touche « Ajouter ».</p></li></ol>
     <p>C’est tout : ouvre « Coach échecs » depuis ton écran d’accueil.</p>
     <div><button type="button" class="b2" id="continuer">Continuer sans installer</button></div>
