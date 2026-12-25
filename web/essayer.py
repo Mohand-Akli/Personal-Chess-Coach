@@ -51,7 +51,7 @@ class Reponse(BaseHTTPRequestHandler):
 
 class Site(Reponse):
     """Les fichiers du site, et les ordres de la page d'essai."""
-    versions, version, panne, coupures, muets, recits = [], 0, False, [], [], queue.Queue()      # coupures et muets : les fichiers qui n'arrivent pas, et ceux qui se font attendre sans fin
+    versions, version, panne, coupures, muets, recits = [], 0, False, [], [], queue.Queue()      # coupures et muets : les fichiers qui n'arrivent pas, et ceux qui se font attendre sans fin, une seule fois
 
     def do_GET(self):
         chemin = self.path.split('?')[0]
@@ -59,10 +59,11 @@ class Site(Reponse):
             with open(os.path.join(ICI, 'essai.html'), 'rb') as f:
                 return self.repondre(200, f.read(), content_type=TYPES['html'])
         nom = chemin[len(RACINE):] or 'index.html'
-        attendu = nom in Site.muets
-        while nom in Site.muets:
-            time.sleep(.1)
-        if attendu or Site.panne or nom in Site.coupures:
+        if nom in Site.muets:
+            Site.muets.remove(nom)
+            self.rfile.read(1)      # jusqu'à ce que le navigateur se lasse
+            return self.raccrocher()
+        if Site.panne or nom in Site.coupures:
             return self.raccrocher()
         contenu = self.versions[Site.version].get(nom) if chemin.startswith(RACINE) else None
         if contenu is None:
