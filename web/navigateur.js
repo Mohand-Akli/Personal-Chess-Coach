@@ -1,27 +1,86 @@
 // La version pour navigateur : rien à installer pour s'en servir. Cette page lance le coach à côté d'elle (travail.js), et propose d'en faire une application.
 import {$, S, brancher, poser} from './commun.js';
 
+const agent = navigator.userAgent, installee = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+const refuse = () => localStorage.getItem('installer') === 'non', refuser = () => localStorage.setItem('installer', 'non');
+
+/* ---- l'installation sur iPhone et iPad ---- */
+// Là, aucune page ne peut s'installer elle-même : il faut passer par le bouton Partager. L'application installée a ses propres données :
+// on l'installe donc avant de commencer, et avant de rien télécharger.
+const apple = agent.match(/iPhone|iPad/)?.[0] ?? (/Mac/.test(agent) && navigator.maxTouchPoints > 1 && 'iPad');      // un iPad se présente comme un Mac
+if (apple && !installee && !refuse()) await guider();
+
+async function guider() {
+  const dessin = traits => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${traits}</svg>`;
+  const partager = dessin('<path d="M8 10H5.500v11h13V10H16M12 15V3M8 6.500L12 2.500l4 4"/>'), derouler = dessin('<path d="M5 9l7 7 7-7"/>');
+  const ajouter = dessin('<rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/>');
+  const version = parseFloat(agent.match(/Version\/(\S+) (?:Mobile\/\S+ )?Safari\/\S+$/)?.[1]);      // celle de Safari : les autres navigateurs se présentent autrement
+  const menu = dessin(version < 27 ? '<path stroke-width="3" d="M5 12h.01M12 12h.01M19 12h.01"/>' : '<path d="M4 6.500h16M4 12h16M4 17.500h11"/>');
+  const debut = !/Safari/.test(agent) ? 'Ouvre d’abord cette page dans Safari.' : !version ? `Touche le bouton Partager ${partager} de ton navigateur.`
+    : apple === 'iPad' ? `Touche ${partager} en haut de l’écran.` : version < 26 ? `Touche ${partager} en bas de l’écran.`
+    : `Touche ${menu} à côté de l’adresse, puis ${partager} « Partager ».`;
+  $('#info').textContent = '';
+  poser($('#vue'), `<div class="wrap etroit">${version < 16.4 ? `<h1>Ton ${apple} doit être mis à jour</h1>
+    <p>Le coach a besoin d’iOS 16.4, ou d’une version plus récente. La mise à jour se fait dans Réglages, Général, puis Mise à jour logicielle.</p>`
+    : `<h1>Installe le coach sur ton ${apple}</h1>
+    <ol class="guide"><li><p>${debut}</p></li>
+      <li><p>${version >= 26 ? `Touche ${derouler} « En voir plus », puis` : 'Plus bas dans la liste, choisis'} ${ajouter} « Sur l’écran d’accueil ».</p></li>
+      <li><p>Touche « Ajouter ».</p></li></ol>
+    <p>C’est tout : ouvre « Coach échecs » depuis ton écran d’accueil.</p>
+    <div><button type="button" class="b2" id="continuer">Continuer sans installer</button></div>
+    <p class="sm mut">Dans ce cas, tes analyses s’effacent après une semaine sans visite.</p>`}</div>`);
+  await new Promise(suite => $('#continuer')?.addEventListener('click', suite));      // un appareil trop ancien s'arrête là
+  refuser();
+  $('#vue').replaceChildren();
+}
+
 /* ---- les échanges avec le coach ---- */
 const coach = new Worker('travail.js', {type: 'module'}), attentes = new Map();
-let numero = 0;
+let numero = 0, perdu = false;      // perdu : il n'a pas démarré, il ne répondra à rien
 
 const patience = setTimeout(() => poser($('#vue'), `<div class="wrap etroit"><h1>Le coach se prépare</h1>
   <p>La première fois, il télécharge ce qu’il lui faut : 8 Mo. Ensuite, il s’ouvre en quelques secondes, même sans connexion.</p></div>`), 1500);
 
+function panne(detail = '') {
+  clearTimeout(patience);
+  if (!S.etat) $('#vue').replaceChildren();      // il ne se prépare plus
+  const suite = [`Vérifie ta connexion, puis ${apple && installee ? 'ferme-le et rouvre-le' : 'recharge la page'}.`,
+    apple ? 'Il lui faut au moins iOS 16.4.' : 'Sinon, essaie avec une version récente de Chrome ou d’Edge.', detail && `(${detail})`];
+  return {ok: false, texte: JSON.stringify({erreur: `Le coach n’a pas pu démarrer. ${suite.join(' ').trim()}`})};
+}
+
 coach.onmessage = ({data}) => {
   clearTimeout(patience);
-  attentes.get(data.numero)(data);
+  attentes.get(data.numero)(data.panne ? panne(data.panne) : data);
   attentes.delete(data.numero);
 };
 coach.onerror = () => {
-  clearTimeout(patience);
-  for (const suite of attentes.values()) suite({ok: false, texte: '{"erreur": "Le coach n’a pas pu démarrer. Recharge la page, ou essaie avec une version récente de Chrome ou d’Edge."}'});
+  perdu = !S.etat;
+  for (const suite of attentes.values()) suite(panne());
   attentes.clear();
 };
-brancher((chemin, corps) => new Promise(suite => {
-  attentes.set(++numero, suite);
-  coach.postMessage({numero, chemin, corps});
-}));
+brancher(async (chemin, corps) => {
+  if (perdu) return panne();
+  const analyses = ['/api/analyser', '/api/tache', '/api/arreter'].includes(chemin);
+  if (chemin === '/api/analyser') allumer(true);      // sans attendre la réponse : le navigateur n'accepte que juste après un clic
+  const reponse = await new Promise(suite => {
+    attentes.set(++numero, suite);
+    coach.postMessage({numero, chemin, corps});
+  });
+  if (analyses) allumer(JSON.parse(reponse.texte).file?.length > 0);
+  return reponse;
+});
+
+// L'écran reste allumé pendant les analyses : un téléphone en veille arrête tout.
+let ecran;      // la demande en cours. Le navigateur y met fin quand on quitte la page : au retour, il en faut une autre
+function allumer(oui) {
+  if (oui && !document.hidden) ecran ??= navigator.wakeLock?.request('screen').catch(() => {});
+  else {
+    ecran?.then(demande => demande?.release());
+    ecran = undefined;
+  }
+}
+document.addEventListener('visibilitychange', () => allumer(false));
 
 /* ---- une seule fenêtre à la fois ---- */
 // Deux coachs en même temps écraseraient leurs données : la dernière fenêtre ouverte prend la main.
@@ -36,12 +95,9 @@ navigator.locks.request('coach', {steal: true}, () => new Promise(() => {})).cat
   $('#ici').onclick = () => location.reload();
 });
 
-/* ---- l'installation ---- */
-const agent = navigator.userAgent, mobile = /Android|iPhone|iPad/.test(agent) || /Mac/.test(agent) && navigator.maxTouchPoints > 1;
-const installee = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-const INSTALLER = `<b>Installe le coach sur ton ${mobile ? 'téléphone' : 'ordinateur'}.</b> Il aura son icône et sa propre fenêtre.`;
-const SAFARI = `<b>Installe le coach sur ton ${mobile ? 'téléphone' : 'Mac'}.</b> ${mobile ? 'Touche le bouton Partager, puis « Sur l’écran d’accueil ».' : 'Dans le menu Fichier, choisis « Ajouter au Dock ».'}
-  Sans cela, Safari efface tes analyses après une semaine sans visite.`;
+/* ---- l'installation ailleurs ---- */
+const INSTALLER = `<b>Installe le coach sur ton ${/Android/.test(agent) ? 'téléphone' : 'ordinateur'}.</b> Il aura son icône et sa propre fenêtre.`;
+const SAFARI = '<b>Installe le coach sur ton Mac.</b> Dans le menu Fichier, choisis « Ajouter au Dock ». Sans cela, Safari efface tes analyses après une semaine sans visite.';
 const FIREFOX = '<b>Pour installer le coach comme une application,</b> ouvre cette page dans Chrome ou Edge. Tu peux aussi t’en servir ici.';
 let invitation;      // ce que donnent les navigateurs qui n'ont pas encore navigator.install()
 
@@ -49,20 +105,20 @@ $('.tete').insertAdjacentHTML('afterend', `<div class="boite rangee" id="install
   <p></p><button type="button" class="b1" id="poser">Installer</button><button type="button" class="b2" id="refuser">Non merci</button></div>`);
 
 function proposer(texte, bouton = false) {
-  if (installee || localStorage.getItem('installer') === 'non') return;
+  if (installee || apple || refuse()) return;
   poser($('#installer p'), texte);
   $('#poser').hidden = !bouton;
   $('#installer').hidden = false;
 }
 
 function ranger() {
-  localStorage.setItem('installer', 'non');
+  refuser();
   $('#installer').hidden = true;
 }
 
 if (navigator.install) proposer(INSTALLER, true);
-else if (/Firefox/.test(agent) && !mobile) proposer(FIREFOX);
-else if (/Safari/.test(agent) && !/Chrom|CriOS|FxiOS|EdgiOS/.test(agent)) proposer(SAFARI);
+else if (/Firefox/.test(agent) && !/Android/.test(agent)) proposer(FIREFOX);
+else if (/Safari/.test(agent) && !/Chrom/.test(agent)) proposer(SAFARI);
 addEventListener('beforeinstallprompt', e => {
   e.preventDefault();
   invitation = e;

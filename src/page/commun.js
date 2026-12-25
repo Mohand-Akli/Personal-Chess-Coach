@@ -128,7 +128,8 @@ export const barres = (lignes, unite = '', decimales = 0, maximum = Math.max(...
 
 // Le temps que prennent une vingtaine d'analyses.
 export const patience = () => telephone() ? 'Compte de cinq à vingt minutes, selon ton téléphone. Tu peux éteindre l’écran, ça continue.'
-  : `Compte quelques minutes. ${navigateur() ? 'Garde cette fenêtre ouverte.' : 'Tu peux continuer à naviguer pendant ce temps.'}`;
+  : `Compte quelques minutes. ${!navigateur() ? 'Tu peux continuer à naviguer pendant ce temps.'
+    : matchMedia('(pointer: coarse)').matches ? 'Garde le coach à l’écran, sinon ton appareil le met en pause.' : 'Garde cette fenêtre ouverte.'}`;
 
 // Quand trop peu de parties sont analysées dans une cadence : le bouton pour en analyser vingt d'un coup.
 export function proposerAnalyses(cadence, d) {

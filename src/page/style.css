@@ -22,6 +22,7 @@
 }
 
 * { box-sizing: border-box; min-width: 0; }
+html { -webkit-text-size-adjust: 100%; }      /* un iPhone couché grossirait certains textes */
 [hidden] { display: none !important; }
 
 body {
@@ -89,6 +90,10 @@ main > .wrap { gap: clamp(22px, 2.6vw, 34px); }
 .boite.alerte { border-left: 5px solid #f7c631; }
 .boite.rangee { display: flex; flex-wrap: wrap; align-items: center; }
 .rangee p { flex: 1 1 320px; max-width: none; }
+.guide { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; counter-reset: etape; }
+.guide li { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 10px; background: var(--panneau); font-size: 18px; counter-increment: etape; }
+.guide li::before { content: counter(etape); flex: none; width: 34px; border-radius: 50%; background: var(--clair); color: var(--panneau); font: 800 18px/34px var(--titres); text-align: center; }
+.guide svg { width: 1.45em; height: 1.45em; margin-inline: .1em; vertical-align: -.36em; color: var(--cyan); }
 .pied { padding-top: 16px; border-top: 1px solid var(--trait); }
 .pg { display: block; height: 7px; max-width: 340px; margin-top: 7px; overflow: hidden; border-radius: 4px; background: var(--creux); }
 .pg i { display: block; height: 100%; border-radius: 4px; background: var(--vert); }

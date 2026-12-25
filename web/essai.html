@@ -104,18 +104,32 @@ function veiller() {
 }
 
 let f, autre;
+const sur = navigator.userAgent.match(/iPhone|Firefox|Chrome|Safari/)[0];
 
 async function essayer() {
+  await envoyer('/ordre', {coupures: ['sw.js', 'travail.js']});      // sans sw.js, rien ne reste sur l'appareil
+  f = new Fenetre();
+  if (sur === 'iPhone') await etape('L’installation passe avant tout, une seule fois', async () => {
+    await f.jusqua(() => f.dit('#vue').includes('Sur l’écran d’accueil'), 5);      // rien n'est encore téléchargé
+    f.$('#continuer').click();
+  });
+  await etape('Une coupure pendant le premier téléchargement est dite', async () => {
+    await jusqua(() => f.dit('#info').includes('pas pu démarrer'), 20);
+    await envoyer('/ordre', {coupures: ['sw.js', 'pyodide/pyodide.asm.wasm']});
+    await f.recharger();
+    await jusqua(() => f.dit('#info').includes('pas pu démarrer'), 20);
+    await envoyer('/ordre', {coupures: []});
+    f.fermer();
+  });
   await etape('Première ouverture', async () => {
     f = new Fenetre();
     await f.jusqua(() => f.$('[name=pseudo]'), 60);
   });
-  await etape('L’installation est proposée, une seule fois', async () => {
-    const navigateur = navigator.userAgent.match(/Firefox|Chrome|Safari/)[0];
+  if (sur !== 'iPhone') await etape('L’installation est proposée, une seule fois', async () => {
     // Un Chrome sans navigator.install() prévient la page, mais jamais dans un cadre comme ici : on le fait à sa place.
-    if (navigateur === 'Chrome' && !navigator.install) f.cadre.contentWindow.dispatchEvent(new Event('beforeinstallprompt'));
-    await f.jusqua(() => f.dit('#installer').includes({Firefox: 'Chrome ou Edge', Chrome: 'Installe le coach', Safari: 'Ajouter au Dock'}[navigateur]));
-    if (f.$('#poser').hidden !== (navigateur !== 'Chrome')) throw Error('le bouton « Installer » est de trop, ou manque');
+    if (sur === 'Chrome' && !navigator.install) f.cadre.contentWindow.dispatchEvent(new Event('beforeinstallprompt'));
+    await f.jusqua(() => f.dit('#installer').includes({Firefox: 'Chrome ou Edge', Chrome: 'Installe le coach', Safari: 'Ajouter au Dock'}[sur]));
+    if (f.$('#poser').hidden !== (sur !== 'Chrome')) throw Error('le bouton « Installer » est de trop, ou manque');
     f.$('#refuser').click();
     await f.recharger();
     await f.jusqua(() => f.$('[name=pseudo]'));
@@ -135,9 +149,14 @@ async function essayer() {
     f.inscrire('joueur');
     await f.jusqua(() => f.parties() === 4);
   });
-  await etape('Stockfish analyse une partie', async () => {
+  await etape('Stockfish analyse une partie, et l’écran reste allumé', async () => {
+    const {wakeLock} = f.cadre.contentWindow.navigator, ecran = [];
+    if (wakeLock) wakeLock.request = async quoi => { ecran.push(quoi); return {release: async () => ecran.push('fini')}; };
     f.$('[data-partie="1"]').click();
+    if (wakeLock) await f.jusqua(() => ecran.length);
+    f.cadre.contentDocument.dispatchEvent(new Event('visibilitychange'));      // comme au retour d'une autre application
     await f.jusqua(() => f.dit('#coups').includes('Td8#'), 90);
+    if (wakeLock && ecran.join() !== 'screen,fini,screen,fini') throw Error(`la page a demandé : « ${ecran} »`);
   });
   await etape('Tout est encore là après un rechargement', async () => {
     base = await resultat(indexedDB.open('/donnees'));

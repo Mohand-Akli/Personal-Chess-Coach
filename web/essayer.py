@@ -1,6 +1,6 @@
 """Essaie la version pour navigateur dans un vrai navigateur, comme le ferait un nouvel utilisateur, sans contacter chess.com.
 
-    python3 web/essayer.py chrome        (ou edge, firefox, safari)
+    python3 web/essayer.py chrome        (ou edge, firefox, safari, iphone)
 
 Le site est servi comme le fait GitHub, à côté d'un chess.com de rechange. La page essai.html se sert du coach, et raconte ici ce qu'elle voit."""
 import argparse
@@ -32,6 +32,7 @@ NAVIGATEURS = {
     'edge': (CHROMIUM, r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', 'microsoft-edge'),
     'firefox': (['--headless', '--no-remote', '--profile', '{profil}'], r'C:\Program Files\Mozilla Firefox\firefox.exe', '/Applications/Firefox.app/Contents/MacOS/firefox', 'firefox'),
     'safari': (['-a', 'Safari'], '/usr/bin/open'),
+    'iphone': (['simctl', 'openurl', 'booted'], 'xcrun'),
 }
 
 
@@ -50,16 +51,16 @@ class Reponse(BaseHTTPRequestHandler):
 
 class Site(Reponse):
     """Les fichiers du site, et les ordres de la page d'essai."""
-    versions, version, panne, recits = [], 0, False, queue.Queue()
+    versions, version, panne, coupures, recits = [], 0, False, [], queue.Queue()      # coupures : les fichiers qui n'arrivent pas
 
     def do_GET(self):
         chemin = self.path.split('?')[0]
         if chemin == '/essai.html':
             with open(os.path.join(ICI, 'essai.html'), 'rb') as f:
                 return self.repondre(200, f.read(), content_type=TYPES['html'])
-        if Site.panne:
-            return self.raccrocher()
         nom = chemin[len(RACINE):] or 'index.html'
+        if Site.panne or nom in Site.coupures:
+            return self.raccrocher()
         contenu = self.versions[Site.version].get(nom) if chemin.startswith(RACINE) else None
         if contenu is None:
             return self.repondre(404)
@@ -76,7 +77,7 @@ class Site(Reponse):
         if self.path == '/recit':
             self.recits.put(recu)
         elif self.path == '/ordre':
-            Site.version, Site.panne = recu.get('version', Site.version), recu.get('panne', Site.panne)
+            Site.version, Site.panne, Site.coupures = [recu.get(nom, getattr(Site, nom)) for nom in ('version', 'panne', 'coupures')]
             if recu.get('partie'):
                 ChessCom.client.ajouter(99, int(time.time()) - 10)
         self.repondre(200)
@@ -120,7 +121,19 @@ def servir(classe):
     return 'http://127.0.0.1:%d' % serveur.server_address[1]
 
 
+def allumer_iphone():
+    """Un iPhone simulé, fourni avec Xcode. S'il n'y en a pas déjà un d'allumé, c'est celui du système le plus récent."""
+    try:
+        liste = json.loads(subprocess.check_output(['xcrun', 'simctl', 'list', '-j', 'devices', 'available', 'iPhone']))['devices']
+        iphone = max((i['state'] == 'Booted', systeme, i['udid']) for systeme, iphones in liste.items() for i in iphones)[-1]
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        raise SystemExit('Il faut un Mac avec Xcode, et un iPhone dans son simulateur.')
+    subprocess.check_call(['xcrun', 'simctl', 'bootstatus', iphone, '-b'], stdout=subprocess.DEVNULL)
+
+
 def ouvrir(navigateur, adresse, profil):
+    if navigateur == 'iphone':
+        allumer_iphone()
     options, *chemins = NAVIGATEURS[navigateur]
     programme = next(filter(None, map(shutil.which, chemins)), None)
     if not programme:
