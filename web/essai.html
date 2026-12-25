@@ -124,6 +124,8 @@ async function essayer() {
   await etape('Première ouverture', async () => {
     f = new Fenetre();
     await f.jusqua(() => f.$('[name=pseudo]'), 60);
+    const doigt = matchMedia('(pointer: coarse)').matches, pret = f.$('[name=pseudo]') === f.cadre.contentDocument.activeElement;
+    if (doigt === pret) throw Error(doigt ? 'le clavier sort tout seul, et la page glisse sous le doigt' : 'il faut cliquer avant de taper son pseudo');
   });
   if (sur !== 'iPhone') await etape('L’installation est proposée, une seule fois', async () => {
     // Un Chrome sans navigator.install() prévient la page, mais jamais dans un cadre comme ici : on le fait à sa place.
