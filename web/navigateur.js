@@ -50,8 +50,16 @@ addEventListener('click', async e => {
 const coach = new Worker('travail.js', {type: 'module'}), attentes = new Map();
 let numero = 0, perdu = false;      // perdu : il n'a pas démarré, il ne répondra à rien
 
-const patience = setTimeout(() => poser($('#vue'), `<div class="wrap etroit"><h1>Le coach se prépare</h1>
-  <p>La première fois, il télécharge ce qu’il lui faut : 8 Mo. Ensuite, il s’ouvre en quelques secondes, même sans connexion.</p></div>`), 1500);
+// Sa première réponse se fait attendre : la page dit pourquoi, puis propose de relancer. L'application installée sur un iPhone n'a pas de bouton pour cela.
+let patience = setTimeout(() => {
+  poser($('#vue'), `<div class="wrap etroit"><h1>Le coach se prépare</h1>
+    <p>La première fois, il télécharge ce qu’il lui faut : 8 Mo. Ensuite, il s’ouvre en quelques secondes, même sans connexion.</p></div>`);
+  patience = setTimeout(() => {
+    $('#vue .wrap').insertAdjacentHTML('beforeend', `<p>C’est plus long que d’habitude. Si ta connexion est bonne, relance-le.</p>
+      <div><button type="button" class="b1" id="relancer">Relancer</button></div>`);
+    $('#relancer').onclick = () => location.reload();
+  }, 25000);
+}, 1500);
 
 function panne(detail = '') {
   clearTimeout(patience);
