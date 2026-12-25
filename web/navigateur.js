@@ -34,6 +34,18 @@ async function guider() {
   $('#vue').replaceChildren();
 }
 
+// Dans l'application installée, un texte ouvert à part remplirait l'écran, sans bouton pour revenir : les licences s'affichent sous leur lien.
+addEventListener('click', async e => {
+  const lien = navigator.standalone && e.target.closest('[href="licences.txt"]');
+  if (!lien) return;
+  e.preventDefault();
+  const texte = document.createElement('pre');
+  texte.style.whiteSpace = 'pre-wrap';
+  lien.closest('p').after(texte);
+  lien.replaceWith(lien.textContent);
+  texte.textContent = await (await fetch(lien.href)).text();
+});
+
 /* ---- les échanges avec le coach ---- */
 const coach = new Worker('travail.js', {type: 'module'}), attentes = new Map();
 let numero = 0, perdu = false;      // perdu : il n'a pas démarré, il ne répondra à rien
