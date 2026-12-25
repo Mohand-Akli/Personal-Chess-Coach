@@ -110,23 +110,24 @@ async function essayer() {
   await envoyer('/ordre', {coupures: ['sw.js', 'travail.js']});      // sans sw.js, rien ne reste sur l'appareil
   f = new Fenetre();
   if (sur === 'iPhone') await etape('L’installation passe avant tout, une seule fois', async () => {
-    await f.jusqua(() => f.dit('#vue').includes('Sur l’écran d’accueil'), 5);      // rien n'est encore téléchargé
+    await f.jusqua(() => f.dit('#vue').includes('Sur l’écran d’accueil'));      // rien n'est encore téléchargé
     if (f.dit('#vue').includes('En voir plus') !== parseFloat(navigator.userAgent.match(/Version\/(\S+)/)[1]) >= 27) throw Error('le guide ne suit pas la version d’iOS');
     f.$('#continuer').click();
   });
   await etape('Une coupure pendant le premier téléchargement est dite', async () => {
-    await jusqua(() => f.dit('#info').includes('pas pu démarrer'), 20);
+    await jusqua(() => f.dit('#info').includes('pas pu démarrer'));
     await envoyer('/ordre', {coupures: ['sw.js', 'pyodide/pyodide.asm.wasm']});
     await f.recharger();
-    await jusqua(() => f.dit('#info').includes('pas pu démarrer'), 20);
+    await jusqua(() => f.dit('#info').includes('pas pu démarrer'));
     f.fermer();
   });
   await etape('Un démarrage sans fin peut être relancé', async () => {
     await envoyer('/ordre', {coupures: ['sw.js'], muets: ['pyodide/pyodide.asm.wasm']});      // coupé jusqu'ici, il n'est en réserve nulle part
     f = new Fenetre();
     await f.jusqua(() => f.$('#relancer'));
-    await envoyer('/ordre', {muets: []});
+    const figee = f.cadre.contentDocument;
     f.$('#relancer').click();
+    await jusqua(() => f.cadre.contentDocument !== figee);
     await f.jusqua(() => f.$('[name=pseudo]'), 60);
     await envoyer('/ordre', {coupures: []});
     f.fermer();
@@ -181,7 +182,7 @@ async function essayer() {
     f.$('#roue').click();
     await f.jusqua(() => f.$('[href="licences.txt"]'));
     f.$('[href="licences.txt"]').click();
-    await f.jusqua(() => f.dit('#vue').includes('GNU GENERAL PUBLIC LICENSE'), 5);
+    await f.jusqua(() => f.dit('#vue').includes('GNU GENERAL PUBLIC LICENSE'));
   });
   await etape('Une nouvelle partie s’affiche', async () => {
     await envoyer('/ordre', {partie: true});
