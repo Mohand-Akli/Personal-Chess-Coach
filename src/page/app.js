@@ -186,8 +186,13 @@ function suivre() {
     fin: async erreur => {
       const id = attendue;
       attendue = null;
-      if (erreur) { await relire(); dessiner(); return info(erreur); }
-      if (id && S.vue === 'parties') { await partie.ouvrir(id); return aller('partie', {tout: true}); }
+      if (erreur) await relire();
+      if (id && S.vue === 'parties' && S.etat.liste.find(p => p.id === id).t != null) {      // même arrêtée en route, une ancienne analyse s'ouvre
+        await partie.ouvrir(id);
+        aller('partie', {tout: true});
+        return erreur && info(erreur);
+      }
+      if (erreur) { dessiner(); return info(erreur); }
       if (['parties', 'bilan', 'erreurs', 'palier'].includes(S.vue)) dessiner();
       if (arretees) return info('Analyses arrêtées. Les parties déjà prêtes sont gardées.');
       info(S.tache.faites > 1 ? 'Tes analyses sont prêtes.' : S.tache.faites ? 'Ton analyse est prête dans « Mes parties ».' : '');
@@ -229,7 +234,8 @@ async function clic(e) {
     return $(`#onglets [data-vue=${q.vue}]`).focus({preventScroll: true});
   }
   if (q.partie) {
-    if (S.etat.liste.find(p => p.id === q.partie).t == null) return demander({id: q.partie});
+    const p = S.etat.liste.find(p => p.id === q.partie), refaire = p.vieille && S.vue === 'parties' && S.etat.stockfish && !S.tache.file.length;
+    if (p.t == null || refaire) return demander({id: q.partie});
     try {
       await partie.ouvrir(q.partie, q.au === undefined ? null : +q.au);
       return aller('partie', {tout: true});
