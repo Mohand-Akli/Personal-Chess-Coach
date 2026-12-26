@@ -1,5 +1,5 @@
 // « Mon bilan » : tes résultats, ta précision, ta courbe et tes étiquettes dans une cadence.
-import {$, CADENCES, ETIQUETTES, NOMS, S, badge, barres, icone, jour, nombre, parties, pendule, pluriel, poser, propre, proposerAnalyses} from './commun.js';
+import {$, CADENCES, COMPTEES, ETIQUETTES, NOMS, S, badge, barres, icone, jour, nombre, parties, pendule, pluriel, poser, propre, proposerAnalyses} from './commun.js';
 import {COLONNES} from './partie.js';
 
 // La comparaison entre tes dernières parties (20 en général) et celles d'avant. « bas » : un chiffre qui doit baisser.
@@ -53,7 +53,7 @@ function details(d, t) {
     `<td><span class="nb" style="color:${ETIQUETTES[e].couleur}">${nombre(d.lab[q][e] || 0, 1)}</span></td>`).join(`<td>${badge(e)}</td>`)}</tr>`;
   return `<div class="two">
     <div class="bx"><h2>Tes coups, notés comme sur chess.com</h2><table class="tb">${COLONNES}
-      <thead><tr><th>Sur 100 coups</th><td>Toi</td><td></td><td>Eux</td></tr></thead><tbody>${Object.keys(ETIQUETTES).map(ligne).join('')}</tbody></table></div>
+      <thead><tr><th>Sur 100 coups</th><td>Toi</td><td></td><td>Eux</td></tr></thead><tbody>${COMPTEES.map(ligne).join('')}</tbody></table></div>
     <div class="bx"><h2>À quel moment tu fautes</h2>${barres(d.phases.map(p => [p[0], p[1], p[1] === pire]), ' %', 1)}
       <p class="sm mut">Part de tes coups qui font perdre au moins 20 points de chances de gagner.</p>
       ${t.forces?.length ? `<h2 class="suite">Tes forces</h2><ul class="pf">${t.forces.map(([titre, texte]) => `<li><b>${titre}</b> ${texte}</li>`).join('')}</ul>` : ''}</div></div>`;

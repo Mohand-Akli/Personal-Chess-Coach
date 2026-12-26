@@ -209,7 +209,7 @@ def _bon_coup(d, k):
         return 'Échec et mat.' if moi else 'Il te met échec et mat.'
     if e == 'theorique':
         t = 'Coup connu de l’ouverture.'
-    elif x['seul']:
+    elif e == 'force':
         t = 'Le seul coup possible.'
     elif e == 'brillant':
         t = '%s donne%s %s, et c’est le meilleur coup.' % ('Tu' if moi else 'Il', 's' if moi else '', jouee)

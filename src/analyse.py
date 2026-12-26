@@ -14,7 +14,7 @@ from .explications import bilan_materiel, fr
 
 NULLES = ('agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient')
 # Dans l'ordre du tableau de chess.com : Brillant, Excellent, Délicat, Théorique, Meilleur, Très bien, Bon, Imprécision, Erreur, Manqué, Gaffe
-ETIQUETTES = ('brillant', 'excellent', 'delicat', 'theorique', 'meilleur', 'tres_bien', 'bon', 'imprecision', 'erreur', 'manque', 'gaffe')
+ETIQUETTES = ('brillant', 'excellent', 'delicat', 'theorique', 'meilleur', 'tres_bien', 'bon', 'imprecision', 'erreur', 'manque', 'gaffe')      # et « force »
 FAUTE_GRAVE = 20      # points de chances de gagner perdus en un seul coup
 DEBUTANT = 1000       # sous cet Elo, chess.com est plus généreux : un fou contre deux pions compte déjà comme un sacrifice
 FINS = {'checkmated': 'par échec et mat', 'resigned': 'par abandon', 'timeout': 'au temps', 'abandoned': 'par abandon de partie',
@@ -138,8 +138,8 @@ def etiqueter(d, livre):
         if premier:
             x['perte'] = 0      # le premier choix de Stockfish n'est jamais une faute
         x['seul'] = len(p.legaux()) == 1
-        if k < theorie:
-            x['etiquette'] = 'theorique'
+        if k < theorie or x['seul']:
+            x['etiquette'] = 'theorique' if k < theorie else 'force'
             continue
 
         e = 'meilleur' if premier else face_au_mat(x, r) or selon_la_perte(x, prec, r)
@@ -147,7 +147,7 @@ def etiqueter(d, livre):
         prise = p.cases[coup[1]] != '.'
         reprise = bool(prec and prise and prec['uci'][2:4] == x['uci'][2:4] and 'x' in prec['san'])
         autre = x['second'] if premier else x['avant']      # ce que valait la position sans ce coup
-        if e in ('meilleur', 'tres_bien') and autre and not x['seul']:
+        if e in ('meilleur', 'tres_bien') and autre:
             sans_lui = points(autre, r)
             x['seul_bon'] = w0 - sans_lui >= .3 and w0 > .1
             punition = cadeau >= .1 and prec['etiquette'] != 'manque' and w0 - cadeau <= .6 and w1 >= .4      # l'erreur d'en face a changé la partie
@@ -341,8 +341,8 @@ def fiche(d, pseudo, compte=True, lecture=None, officiel=None):
     lecture : commentaire écrit à la main {k, resume, lecon} (facultatif). officiel : précisions de chess.com, si la partie y a été analysée.
 
     Chaque coup est un petit dictionnaire : u coup (UCI), s coup en français, c étiquette, v chances du joueur suivi après le coup, e évaluation,
-    p points de chances perdus, h pendule, t durée, x explication, a phase (o, m, f), k type de faute, q question à se poser, n seul coup possible,
-    b et bs meilleur coup, r et rs réponse de l'adversaire, f position avant une faute grave."""
+    p points de chances perdus, h pendule, t durée, x explication, a phase (o, m, f), k type de faute, q question à se poser, b et bs meilleur coup,
+    r et rs réponse de l'adversaire, f position avant une faute grave."""
     coups, vue, r = d['coups'], vue_joueur(d), resultat(d)
     prec = precision(d)
     if officiel:
@@ -354,8 +354,6 @@ def fiche(d, pseudo, compte=True, lecture=None, officiel=None):
              'h': x['pendule'], 't': x['duree'], 'x': e['texte'], 'a': phase(x)[0]}
         if 'type' in e:
             c['k'], c['q'] = e['type'], explications.QUESTION[e['type']]
-        if x['seul']:
-            c['n'] = 1
         if x['meilleur_uci'] and x['meilleur_uci'] != x['uci'] and x['etiquette'] != 'meilleur':
             c['b'], c['bs'] = x['meilleur_uci'], fr(x['meilleur'])
         if x['reponse_uci'] and x['perte'] >= 5:
@@ -366,7 +364,7 @@ def fiche(d, pseudo, compte=True, lecture=None, officiel=None):
 
     def camp(q, mien):
         siens = [x for x in coups if x['moi'] == mien]
-        return {'prec': prec[q], 'lab': dict(collections.Counter(x['etiquette'] for x in siens)), 'clas': classement(prec[q], d['elo'], d['elo_lui']),
+        return {'prec': prec[q], 'lab': dict(collections.Counter(x['etiquette'] for x in siens if x['etiquette'] != 'force')), 'clas': classement(prec[q], d['elo'], d['elo_lui']),
                 'rub': rubriques(siens), 'nom': pseudo if mien else d['lui'], 'elo': d['elo'] if mien else d['elo_lui']}
 
     base = d['controle'].split('+')[0]

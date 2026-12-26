@@ -1,5 +1,5 @@
 // Une partie analysée : l'échiquier, l'explication de chaque coup, le graphique et le tableau, comme sur chess.com.
-import {$, $$, ETIQUETTES, FAUTES, RESULTATS, S, api, badge, icone, nombre, pendule, poser, propre, quand} from './commun.js';
+import {$, $$, COMPTEES, ETIQUETTES, FAUTES, RESULTATS, S, api, badge, icone, nombre, pendule, poser, propre, quand} from './commun.js';
 import {DEPART, VERT, afficher, jouer, lire} from './echiquier.js';
 
 const QUESTIONS = ['', 'Que vient d’attaquer son dernier coup ?', 'Est-ce que j’ai un échec ou une prise ?',
@@ -54,7 +54,7 @@ export function dessiner() {
 
 function listeDesCoups() {
   const duree = m => m.t == null ? '' : nombre(m.t, m.t < 10 ? 1 : 0) + ' s';
-  const coup = (m, k) => m ? `<button type="button" data-coup="${k}">${['meilleur', 'tres_bien', 'bon'].includes(m.c) ? '' : badge(m.c)}${m.s}<small>${duree(m)}</small></button>` : '<span></span>';
+  const coup = (m, k) => m ? `<button type="button" data-coup="${k}">${['meilleur', 'tres_bien', 'bon', 'force'].includes(m.c) ? '' : badge(m.c)}${m.s}<small>${duree(m)}</small></button>` : '<span></span>';
   let html = '';
   for (let k = 0; k < S.partie.m.length; k += 2) html += `<span>${k / 2 + 1}.</span>${coup(S.partie.m[k], k)}${coup(S.partie.m[k + 1], k + 1)}`;
   return html;
@@ -80,7 +80,7 @@ function tableau() {
   const secondaires = ['tres_bien', 'bon', 'theorique', 'imprecision'];      // cachées quand le tableau est replié
   return `<div class="bx serre"><table class="tb${reduit ? ' red' : ''}" id="tableau">${COLONNES}
     <tbody>${rang('Joueurs', ordre.map(joueur), '', 'jj')}${rang('Précision', cases(nombre(blancs.prec, 1), nombre(noirs.prec, 1)), '', 'cc')}</tbody>
-    <tbody>${Object.keys(ETIQUETTES).map(e => rang(ETIQUETTES[e].nom, ordre.map((q, i) => compte(e, q, i)), badge(e), secondaires.includes(e) ? 'sec' : '')).join('')}
+    <tbody>${COMPTEES.map(e => rang(ETIQUETTES[e].nom, ordre.map((q, i) => compte(e, q, i)), badge(e), secondaires.includes(e) ? 'sec' : '')).join('')}
       <tr class="chv"><td></td><td><button type="button" id="replier" aria-expanded="${!reduit}" aria-controls="tableau" aria-label="Réduire ou déplier la liste"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3.500" d="M4 16.500l8-8 8 8"/></svg></button></td><td></td><td></td></tr></tbody>
     <tbody>${rang('Classement de la partie', cases(blancs.clas ?? '–', noirs.clas ?? '–'), '', 'cc')}</tbody>
     <tbody>${RUBRIQUES.map(([k, titre]) => rang(titre, ordre.map(q => g[q].rub[k] ? badge(g[q].rub[k]) : '<span class="mut" title="Aucun coup de ce type">–</span>'))).join('')}</tbody></table>
@@ -181,7 +181,7 @@ function explication(m, k) {
   let html = `<div class="coup">${badge(m.c)}<span>${numero(k)}${m.s} ${ETIQUETTES[m.c].dit}</span><span class="ev">${m.e === '#' ? 'Mat' : m.e}</span></div>`;
   html += decisif ? `<p><b>${g.tete || (g.r === 'N' ? 'Le tournant de la partie.' : 'Le moment décisif.')}</b> ${g.resume}</p><p class="mut">${g.lecon}</p>` : `<p>${m.x}</p>`;
   if (moi && faute && m.q && !decisif) html += `<p class="mut">La question à te poser : ${QUESTIONS[m.q]}</p>`;
-  if (!m.b) html += `<p class="mc">${FLECHE}${m.n ? 'Il n’y avait pas d’autre coup.' : moi ? 'Tu as joué le meilleur coup de l’ordinateur.' : 'C’était le meilleur coup de l’ordinateur.'}</p>`;
+  if (!m.b && m.c !== 'force') html += `<p class="mc">${FLECHE}${moi ? 'Tu as joué le meilleur coup de l’ordinateur.' : 'C’était le meilleur coup de l’ordinateur.'}</p>`;
   if (m.b || faute && m.r) {
     html += `<div class="seg">${choix('coup', moi ? 'Ton coup' : 'Son coup')}${faute && m.r ? choix('reponse', `${moi ? 'Sa réponse' : 'Ta réponse'} : ${m.rs}`) : ''}${
       m.b ? choix('meilleur', `${FLECHE}Meilleur coup : ${m.bs}`) : ''}</div>`;
