@@ -74,7 +74,9 @@ export const ETIQUETTES = {
   manque: {nom: 'Manqué', dit: 'est un gain manqué', couleur: '#ff7769',
     dessin: '<path stroke="#fff" stroke-width="4.200" d="M6.700 6.700l10.600 10.600M17.300 6.700L6.700 17.300"/>'},
   gaffe: {nom: 'Gaffe', dit: 'est une gaffe', couleur: '#fa412d', dessin: question(7.7) + question(16.1)},
+  force: {nom: 'Forcé', dit: 'est un coup forcé', couleur: '#96a88c', dessin: '<path d="M4.600 9.800h7.600V5.900l7.400 6.100-7.400 6.100v-3.900H4.600z"/>'},
 };
+export const COMPTEES = Object.keys(ETIQUETTES).filter(e => e !== 'force');      // comme sur chess.com, un coup forcé n'entre pas dans les tableaux
 export const FAUTES = ['imprecision', 'erreur', 'manque', 'gaffe'];
 
 export function badge(etiquette) {

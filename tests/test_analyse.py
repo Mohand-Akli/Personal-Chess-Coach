@@ -76,6 +76,9 @@ class CommeChessCom(unittest.TestCase):
         self.assertEqual(etiquettes(('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'b3', 35, 30, -24, 'e4')), ['imprecision'])
         self.assertEqual(etiquettes(('r1b2rk1/ppp2ppp/2n5/8/8/2N5/PPP2PPP/R1B2RK1 b - - 0 1', 'a6', 87, 80, 42, 'Bf5')), ['bon'])
 
+    def test_un_coup_force_est_mis_a_part(self):
+        self.assertEqual(etiquettes(('7k/8/8/8/8/8/6q1/7K w - - 0 1', 'Kxg2', 0, 0, 0)), ['force'])
+
     def test_un_mat_garde_a_la_meme_distance_reste_le_meilleur_coup(self):
         self.assertEqual(etiquettes(('2q5/6p1/7p/2k5/K7/5P2/6PP/8 b - - 14 58', 'Kc4', 'M4', 'M4', 'M3', 'Qb7')), ['meilleur'])
         self.assertEqual(etiquettes(('1q6/6p1/7p/8/8/2k2P2/K5PP/8 w - - 19 61', 'Ka1', 'M-1', 'M-1', 'M-1', 'g3')), ['meilleur'])
@@ -165,6 +168,13 @@ class LaFiche(unittest.TestCase):
         self.assertEqual((f['r'], f['moi']['c'], f['comment']), ('D', 'b', 'par échec et mat'))
         self.assertTrue(f['resume'] and f['lecon'])
         self.assertEqual(f['dec'] % 2, 1)      # le moment décisif d'une défaite est un coup du perdant
+
+    def test_un_coup_force_n_est_pas_compte(self):
+        f = fiche()
+        force = next(x for x in f['m'] if x['s'] == 'Cxb8')
+        self.assertEqual((force['c'], force['x']), ('force', 'Le seul coup possible.'))
+        self.assertNotIn('force', f['lui']['lab'])
+        self.assertEqual(sum(f['lui']['lab'].values()), len(f['m']) // 2 - 1)
 
     def test_un_excellent_coup_dit_pourquoi(self):
         d = opera()
