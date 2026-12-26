@@ -24,7 +24,7 @@ export function jouer(position, uci) {
   return p;
 }
 
-export const rejouer = coups => coups.reduce((p, uci) => jouer(p, uci), lire(DEPART));      // depuis le début de la partie
+export const rejouer = (coups, depart = lire(DEPART)) => coups.reduce((p, uci) => jouer(p, uci), depart);      // depuis le début de la partie, sauf mention contraire
 
 /* Dessine l'échiquier dans un noeud. Options :
    p : position, retourne : les Noirs en bas, coup : cases à encadrer (UCI), badge : [case, étiquette], mat : la case du roi mat,

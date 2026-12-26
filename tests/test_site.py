@@ -32,7 +32,7 @@ class LeSite(unittest.TestCase):
     def test_deux_versions_ne_se_melangent_pas(self):
         """Chaque fichier de la page est demandé avec la version du site, et cette version change avec lui. Seul sw.js garde son adresse."""
         (version,) = versions(self.site) - {''}
-        for retouche in (('commun.js', 'Le coach tourne', 'Le coach marche'), ('suivi.py', 'class Coach', 'class  Coach')):
+        for retouche in (('commun.js', 'Ce que toutes les vues partagent', 'Ce que les vues partagent'), ('suivi.py', 'class Coach', 'class  Coach')):
             with self.subTest(retouche[0]):
                 (nouvelle,) = versions(construire.fabriquer({}, [retouche])) - {''}
                 self.assertNotEqual(nouvelle, version)
@@ -54,7 +54,6 @@ class LeSite(unittest.TestCase):
         texte = self.site['licences.txt'].decode()
         for attendu in ('GNU GENERAL PUBLIC LICENSE', 'END OF TERMS AND CONDITIONS', 'PYTHON SOFTWARE FOUNDATION LICENSE', 'nmrugg/stockfish.js/archive', 'pyodide/pyodide/tree'):
             self.assertIn(attendu, texte)
-        self.assertNotIn('Chaquopy', texte)
 
     def test_un_composant_inattendu_est_refuse(self):
         with mock.patch('os.path.exists', return_value=True), mock.patch('builtins.open', mock.mock_open(read_data=b'autre chose')), self.assertRaises(SystemExit):

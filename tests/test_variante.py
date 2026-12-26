@@ -1,19 +1,17 @@
 """Les coups que tu essaies sur l'échiquier d'une partie analysée. Stockfish est remplacé, sauf dans les deux derniers essais."""
 import json
 import threading
-import time
 import unittest
 from unittest import mock
 
 from src import analyse, demandes, moteur, variante
 from src.echecs import Position
-from src.explications import fr
 from src.suivi import Refus
 
+from . import outils
 from .outils import fiche, opera
 from .test_suivi import AvecUnCoach, attendre
 
-STOCKFISH = moteur.trouver()
 PAT = 'e2e3 a7a5 d1h5 a8a6 h5a5 h7h5 h2h4 a6h6 a5c7 f7f6 c7d7 e8f7 d7b7 d8d3 b7b8 d3h7 b8c8 f7g6 c8e6'      # le plus court qui soit
 
 
@@ -208,14 +206,6 @@ class CeQuePenseStockfish(AvecUnePartie):
         self.assertNotIn(('e2e4',), self.coach.variante.avis)
         travail.close()
 
-    def test_sans_stockfish_on_joue_quand_meme(self):
-        self.coach.stockfish = None
-        with mock.patch.object(moteur, 'trouver', return_value=None):
-            r = self.montrer('e2e4')
-        self.assertEqual((len(r['permis']), r['m'], r['mieux'], r['fini']), (20, [{'u': 'e2e4', 's': 'e4'}], None, True))
-        self.assertIn('Stockfish', r['panne'])
-        self.assertEqual(self.recherches, [])
-
     def test_une_panne_se_dit_puis_s_oublie(self):
         self.montrer('e2e4')
         travail = self.recherches[0][0]
@@ -257,14 +247,11 @@ class FausseEquipe:
     """Un moteur lent : il cherche jusqu'à ce qu'on l'interrompe, sauf si « rapide » est donné. Il note ce qu'on lui demande."""
     lancees = []
 
-    def __init__(self, chemin, nombre):
+    def __init__(self, nombre):
         self.demandes, self.nombre, self.fermee, self.stop, self.rapide = [], nombre, False, threading.Event(), threading.Event()
         self.lancees.append(self)
 
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *erreur):
+    def fermer(self):
         self.fermee = True
 
     def evaluer(self, coups, noeuds, variantes):
@@ -285,7 +272,7 @@ class LeMoteurEntreDeuxCoups(AvecUnCoach):
         super().setUp()
         self.coach.parties['1858'] = fiche()
         FausseEquipe.lancees = self.lancees = []
-        remplacement = mock.patch.object(moteur, 'Equipe', FausseEquipe)
+        remplacement = mock.patch.object(outils, 'Equipe', FausseEquipe)
         remplacement.start()
         self.addCleanup(remplacement.stop)
         self.addCleanup(self.coach.variante.quitter)
@@ -331,37 +318,6 @@ class LeMoteurEntreDeuxCoups(AvecUnCoach):
             self.coach.demander(['4'])
             attendre(lambda: not self.coach.occupe)
         self.assertFalse(self.lancees[0].fermee)
-
-
-@unittest.skipUnless(STOCKFISH, 'Stockfish n’est pas installé')
-class AvecStockfish(unittest.TestCase):
-    def test_une_longue_recherche_s_interrompt(self):
-        signal = threading.Event()
-        with moteur.Equipe(STOCKFISH, 1) as equipe:
-            threading.Timer(.2, signal.set).start()
-            debut = time.monotonic()
-            self.assertIsNone(moteur.veiller(equipe, ([], 10 ** 9, 2), signal, None))
-            self.assertLess(time.monotonic() - debut, 5)
-            signal.clear()
-            self.assertEqual(moteur.veiller(equipe, ('f2f3 e7e5 g2g4'.split(), 5000, 2), signal, None)[0]['pv'], ['d8h4'])      # et il repart
-
-    def test_de_bout_en_bout(self):
-        essai = AvecUnCoach('setUp')
-        essai.setUp()
-        self.addCleanup(essai.doCleanups)
-        coach, coach.stockfish = essai.coach, STOCKFISH
-        coach.parties['1858'] = fiche()
-        self.addCleanup(lambda: attendre(lambda: not coach.variante.occupe))
-        self.addCleanup(coach.variante.quitter)
-        with mock.patch.object(variante, 'EFFORTS', (1000, 3000, 6000)):
-            coups = [self.partie_en_cours(coach)[-1]]
-            attendre(lambda: coach.essayer('1858', 32, coups, True)['fini'], 60)
-            r = coach.essayer('1858', 32, coups, True)
-        self.assertEqual((r['fin'], r['m'][0]['s'], r['m'][0]['c'], r['m'][0]['x']), ('mat', fr('Rd8#'), 'excellent', 'Échec et mat.'))
-
-    @staticmethod
-    def partie_en_cours(coach):
-        return [x['u'] for x in coach.parties['1858']['m']]
 
 
 if __name__ == '__main__':

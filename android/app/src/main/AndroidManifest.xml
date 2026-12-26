@@ -2,11 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Finir une analyse quand tu quittes l'application ou que l'écran s'éteint. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:allowBackup="true"
@@ -15,9 +10,9 @@
         android:fullBackupContent="@xml/sauvegarde_avant_android_12"
         android:icon="@mipmap/icone"
         android:label="@string/nom"
-        android:networkSecurityConfig="@xml/reseau"
         android:supportsRtl="false"
-        android:theme="@style/Coach">
+        android:theme="@style/Coach"
+        android:usesCleartextTraffic="false">
 
         <activity
             android:name=".MainActivity"
@@ -30,14 +25,5 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <service
-            android:name=".Analyses"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Chess game analysis with Stockfish, started by the player" />
-        </service>
     </application>
 </manifest>

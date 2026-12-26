@@ -1,5 +1,5 @@
-// L'accueil d'un nouveau joueur, la première lecture de ses parties, les réglages et l'aide pour installer Stockfish.
-import {$, S, api, navigateur, poser, propre, relire, telephone} from './commun.js';
+// L'accueil d'un nouveau joueur, la première lecture de ses parties et les réglages.
+import {$, S, api, poser, propre, relire} from './commun.js';
 
 const formulaire = (pseudo, exclus, bouton) => `
   <form class="form" id="joueur">
@@ -15,25 +15,18 @@ const formulaire = (pseudo, exclus, bouton) => `
 export function accueil() {
   poser($('#vue'), `<div class="wrap etroit">
     <h1>Bienvenue</h1>
-    <p>Donne ton pseudo chess.com. Le coach lit tes parties publiques, Stockfish cherche tes erreurs, et tout reste sur ton ${telephone() ? 'téléphone' : navigateur() ? 'appareil' : 'ordinateur'}. Aucun mot de passe n’est demandé.</p>
+    <p>Donne ton pseudo chess.com. Le coach lit tes parties publiques, Stockfish cherche tes erreurs, et tout reste sur ton appareil. Aucun mot de passe n’est demandé.</p>
     ${formulaire('', [], 'Commencer')}</div>`);
   if (!matchMedia('(pointer: coarse)').matches) $('#pseudo').focus();      // au doigt, le clavier sortirait tout seul et ferait glisser la page
 }
 
-// Stockfish est sous licence GPL : quand on le fournit, on dit où est sa licence et où est son code.
-const fourni = (version, code) => `${version} est fourni avec le coach. C’est un logiciel libre : voici <a href="licences.txt" target="_blank">les licences</a>
-  et <a href="${code}" target="_blank" rel="noopener">son code source</a>.`;
+// Stockfish est sous licence GPL : on dit où est sa licence et où est son code.
+const STOCKFISH = `Stockfish 19, dans sa version légère pour navigateur, est fourni avec le coach. C’est un logiciel libre : voici <a href="licences.txt" target="_blank">les licences</a>
+  et <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2" target="_blank" rel="noopener">son code source</a>.`;
 
-function stockfish() {
-  if (telephone()) return fourni('Stockfish 17.1', 'https://github.com/official-stockfish/Stockfish/tree/sf_17.1');
-  if (navigateur()) return fourni('Stockfish 19, dans sa version légère pour navigateur,', 'https://github.com/nmrugg/stockfish.js/tree/v19.0.2');
-  return S.etat.stockfish ? 'Installé. Le coach peut analyser tes parties.' : 'Introuvable pour l’instant. L’aide est en haut de la page.';
-}
-
-const donnees = () => telephone() ? 'Dans l’application, sur ton téléphone. Si tu la désinstalles, elles s’effacent.'
+const donnees = () => window.Telephone ? 'Dans l’application, sur ton téléphone. Si tu la désinstalles, elles s’effacent.'      // celle d'Android
   : navigator.standalone ? 'Dans le coach, sur ton appareil. Si tu supprimes son icône de l’écran d’accueil, elles s’effacent.'      // un iPhone ou un iPad
-  : navigateur() ? 'Sur ton appareil, gardées par ce navigateur. Si tu effaces les données du site, elles s’effacent aussi.'
-  : 'Dans le dossier « donnees » du coach, sur ton ordinateur.';
+  : 'Sur ton appareil, gardées par ce navigateur. Si tu effaces les données du site, elles s’effacent aussi.';
 
 export function reglages() {
   const e = S.etat;
@@ -42,7 +35,7 @@ export function reglages() {
     ${formulaire(e.pseudo, e.exclus, 'Enregistrer')}
     <div class="bx"><h2>Où sont tes données ?</h2>
       <p>${donnees()} Chaque joueur a ses propres données : tu peux changer de pseudo, puis revenir, sans rien perdre.</p></div>
-    <div class="bx"><h2>Stockfish</h2><p>${stockfish()}</p></div></div>`);
+    <div class="bx"><h2>Stockfish</h2><p>${STOCKFISH}</p></div></div>`);
 }
 
 export async function envoyer(form) {
@@ -76,16 +69,3 @@ export function lecture() {
     : `<p>${total ? `Mois ${fait} sur ${total}.` : 'Je demande la liste à chess.com.'} Cette étape n’a lieu qu’une fois.</p>
       <span class="pg" role="progressbar" aria-valuenow="${part}" aria-valuemin="0" aria-valuemax="100"><i style="width:${Math.max(3, part)}%"></i></span>`}</div>`);
 }
-
-const INSTALLER = {
-  android: '<p>Il est pourtant fourni avec l’application : réinstalle-la.</p>',
-  mac: '<p>Sur Mac, avec <a href="https://brew.sh/fr" target="_blank" rel="noopener">Homebrew</a>, tape dans le Terminal :</p><pre>brew install stockfish</pre>',
-  linux: '<p>Sur Ubuntu ou Debian, tape dans un terminal :</p><pre>sudo apt install stockfish</pre>',
-  windows: `<p>Télécharge la version Windows sur <a href="https://stockfishchess.org/download/" target="_blank" rel="noopener">stockfishchess.org</a>,
-    décompresse-la, puis glisse le dossier obtenu dans le dossier « moteur » du coach. Crée ce dossier s’il n’existe pas.</p>`,
-};
-
-export const sansStockfish = () => S.etat.stockfish ? '' : `<div class="boite alerte"><h2>Il manque Stockfish</h2>
-  <p>C’est le moteur gratuit qui analyse tes parties. Sans lui, tu vois tes résultats, mais pas tes erreurs.</p>
-  ${INSTALLER[S.etat.systeme]}
-  <div><button type="button" class="b1" id="installe">C’est fait, vérifier</button></div></div>`;

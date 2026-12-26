@@ -1,21 +1,12 @@
 """Les pannes et les données inattendues : le coach doit continuer, ou dire clairement ce qui ne va pas."""
 import calendar
 import contextlib
-import gzip
-import http.client
 import io
-import json
 import os
-import socket
-import ssl
-import threading
-import time
 import unittest
-import urllib.error
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
-from src import analyse, chesscom, serveur, stats
+from src import analyse, chesscom, demandes, stats
 from src.echecs import lire_pgn
 from src.suivi import Coach
 
@@ -112,60 +103,36 @@ class CoupTheoriquePerdant(unittest.TestCase):
         self.assertEqual(stats._fautes([p])['nfautes'], avant)
 
 
-class LaConnexion(unittest.TestCase):
-    def refus(self, erreur):
-        with mock.patch('urllib.request.urlopen', side_effect=erreur), self.assertRaises(chesscom.Injoignable) as c:
-            chesscom.demander('joueur')
-        return str(c.exception)
-
-    def test_certificats_absents(self):
-        self.assertIn('certificats', self.refus(urllib.error.URLError(ssl.SSLCertVerificationError('échec'))))
-        self.assertNotIn('certificats', self.refus(urllib.error.URLError('hors ligne')))
-
-    def test_reponse_coupee(self):
-        self.assertIn('connexion', self.refus(http.client.IncompleteRead(b'{')))
-
-
-class ReponseCompressee(unittest.TestCase):
-    def test_elle_se_lit(self):
-        for corps, entetes in ((gzip.compress(b'{"a": 1}'), {'Content-Encoding': 'gzip'}), (b'{"a": 1}', {})):
-            reponse = mock.MagicMock(headers=entetes)
-            reponse.__enter__.return_value = reponse
-            reponse.read.return_value = corps
-            with self.subTest(entetes=entetes), mock.patch('urllib.request.urlopen', return_value=reponse):
-                self.assertEqual(chesscom.demander('joueur').contenu, {'a': 1})
-
+class LesReponsesDeChessCom(unittest.TestCase):
     def test_une_page_web_a_la_place_de_la_liste(self):
         for corps in (b'<!DOCTYPE html><title>Just a moment...</title>', b'\xff\xfe'):
-            reponse = mock.MagicMock(headers={})
-            reponse.__enter__.return_value = reponse
-            reponse.read.return_value = corps
-            with self.subTest(corps=corps), mock.patch('urllib.request.urlopen', return_value=reponse), self.assertRaises(chesscom.Injoignable):
+            with self.subTest(corps=corps), mock.patch.object(chesscom, 'recevoir', return_value=(200, corps, (0, 0))), self.assertRaises(chesscom.Injoignable):
                 chesscom.parties_pgn('joueur', 2026, 12)      # sinon, le coach se croirait à jour
 
     def test_un_joueur_inconnu(self):
-        with mock.patch('urllib.request.urlopen', side_effect=urllib.error.HTTPError('', 404, '', {}, None)):
+        with mock.patch.object(chesscom, 'recevoir', return_value=(404, b'', (0, 0))):
             self.assertIsNone(chesscom.profil('joueur'))
             self.assertEqual((chesscom.parties('joueur', 2026, 12).contenu, chesscom.parties_pgn('joueur', 2026, 12).contenu), ([], []))
             self.assertEqual(chesscom.dernieres_classees('joueur').contenu, {})
 
 
-class CopiesDeChessCom(unittest.TestCase):
-    """Ce que disent les en-têtes, tels que chess.com les envoyait le 24 décembre 2026."""
+class LesDemandesDeLaPage(unittest.TestCase):
+    def test_une_erreur_imprevue_s_affiche(self):
+        coach = mock.Mock()
+        coach.etat.side_effect = coach.choisir.side_effect = PermissionError('dossier protégé')
+        for chemin, contenu in (('/api/etat', None), ('/api/joueur', '{}')):
+            with self.subTest(chemin=chemin), mock.patch('sys.stderr', io.StringIO()) as journal:
+                self.assertEqual(demandes.repondre(coach, chemin, contenu), (500, {'erreur': 'Le coach a rencontré un problème : dossier protégé.'}))
+                self.assertIn('Traceback', journal.getvalue())
 
-    def test_age_d_une_reponse(self):
-        for etat, relais, age, attendu in (
-                ('MISS', 'MISS', None, (0, 1800)), ('EXPIRED', 'BYPASS', None, (0, 1800)), ('REVALIDATED', 'MISS', None, (0, 1800)),
-                ('HIT', 'MISS', '726', (726, 1074)), ('HIT', 'BYPASS', '1700', (1700, 100)),
-                ('HIT', 'MISS', '1700', (1700, 300)),      # le relais vient de reprendre l'ancienne réponse : il la garde cinq minutes de plus
-                ('HIT', 'HIT', '40', (2100, 260)),         # l'âge annoncé est celui du relais, pas celui de la liste
-                ('HIT', 'HIT', None, (2100, 300)), ('HIT', 'BYPASS', '1805', (1805, 10)),
-                ('STALE', 'MISS', '1900', (1900, 300)), ('UPDATING', 'BYPASS', None, (2100, 300)),      # une réponse périmée, faute de mieux
-                ('DYNAMIC', None, None, (0, 0)), (None, None, None, (0, 0))):      # si chess.com cessait de garder ses réponses
-            entetes = {nom: valeur for nom, valeur in (('cf-cache-status', etat), ('x-snippet-cache', relais), ('Age', age)) if valeur is not None}
-            with self.subTest(entetes=entetes):
-                self.assertEqual(chesscom.fraicheur(entetes), attendu)
+    def test_une_demande_malformee(self):
+        coach = mock.Mock(parties={})
+        for chemin, contenu, code in (('/api/joueur', '{', 400), ('/api/joueur', '[1, 2]', 404), ('/api/inconnu', '{}', 404), ('/api/partie/999', None, 404), ('/api/partie/../reglages', None, 404)):
+            with self.subTest(chemin=chemin, contenu=contenu):
+                self.assertEqual(demandes.repondre(coach, chemin, contenu)[0], code)
 
+
+class LesMois(unittest.TestCase):
     def test_les_mois_suivent_l_heure_de_californie(self):
         for date, attendu in (((2026, 12, 31, 23, 0), (2026, 12)), ((2027, 1, 1, 7, 59), (2026, 12)), ((2027, 1, 1, 8, 0), (2027, 1)),
                               ((2026, 7, 1, 6, 59), (2026, 6)), ((2026, 7, 1, 7, 0), (2026, 7))):
@@ -213,64 +180,6 @@ class LeFormatPgn(unittest.TestCase):
         autres = [entete(Variant='Chess960'), entete(TimeControl='1/86400'), entete(EndTime=None), entete(WhiteElo='?'), entete(Result='*', Termination=None), entete(FEN='4k3/8/8/8/8/8/4P3/4K3 w - - 0 1')]
         self.assertEqual([g['time_class'] for g in self.lire(*autres, entete(TimeControl='60'), entete(TimeControl='600'))], ['bullet', 'rapid'])
         self.assertEqual(self.lire(''), [])
-
-
-class LeServeur(unittest.TestCase):
-    def servir(self, classe, gestionnaire):
-        s = classe(('127.0.0.1', 0), gestionnaire)
-        threading.Thread(target=s.serve_forever, daemon=True).start()
-        self.addCleanup(s.server_close)
-        self.addCleanup(s.shutdown)
-        return s.server_address[1]
-
-    def test_une_erreur_imprevue_s_affiche(self):
-        coach = mock.Mock()
-        coach.etat.side_effect = coach.choisir.side_effect = PermissionError('dossier protégé')
-        port = self.servir(serveur.Serveur, type('Essai', (serveur.Reponse,), {'coach': coach}))
-        for methode, chemin in (('GET', '/api/etat'), ('POST', '/api/joueur')):
-            with self.subTest(methode=methode), mock.patch('sys.stderr', io.StringIO()) as journal:
-                lien = http.client.HTTPConnection('127.0.0.1', port, timeout=5)
-                self.addCleanup(lien.close)
-                lien.request(methode, chemin, b'{}' if methode == 'POST' else None)
-                reponse = lien.getresponse()
-                self.assertEqual(reponse.status, 500)
-                self.assertRegex(json.loads(reponse.read())['erreur'], r'dossier protégé\. Le détail est dans la fenêtre')
-                self.assertIn('Traceback', journal.getvalue())
-
-    def test_une_page_qui_se_ferme_ne_laisse_pas_de_trace(self):
-        """Chaque système le signale à sa façon, à la lecture de la demande ou à l'envoi de la réponse. Une vraie erreur, elle, reste visible."""
-        port = self.servir(serveur.Serveur, type('Essai', (serveur.Reponse,), {'coach': mock.Mock()}))
-        for moment in ('handle_one_request', 'end_headers'):
-            for erreur in (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, ZeroDivisionError):
-                with self.subTest(moment=moment, erreur=erreur), mock.patch('sys.stderr', io.StringIO()) as journal, \
-                        mock.patch.object(serveur.Reponse, moment, side_effect=erreur):
-                    with socket.create_connection(('127.0.0.1', port), timeout=5) as lien:
-                        lien.sendall(b'GET /api/ping HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nConnection: close\r\n\r\n' % port)
-                        with contextlib.suppress(ConnectionError):
-                            self.assertEqual(lien.recv(100), b'')
-                    self.assertEqual('Traceback' in journal.getvalue(), erreur is ZeroDivisionError)
-
-    def test_un_autre_programme_sur_le_port(self):
-        for corps in (b'[]', b'null', b'"coach"'):
-            class Autre(BaseHTTPRequestHandler):
-                def do_GET(self):
-                    self.send_response(200)
-                    self.end_headers()
-                    self.wfile.write(corps)
-
-                def log_message(self, *details):
-                    pass
-            with self.subTest(corps=corps):
-                self.assertFalse(serveur.deja_lance(self.servir(HTTPServer, Autre)))
-        with mock.patch('urllib.request.urlopen', side_effect=http.client.BadStatusLine('SSH-2.0')):
-            self.assertFalse(serveur.deja_lance(8765))
-
-    def test_le_coach_est_retrouve_sur_le_port_suivant(self):
-        with mock.patch('sys.argv', ['coach.py', '--sans-ouvrir']), mock.patch.object(serveur, 'Coach', return_value=mock.Mock(reglages={})), \
-                mock.patch.object(serveur, 'Serveur', side_effect=OSError), mock.patch.object(serveur, 'deja_lance', side_effect=lambda port: port == 8766), \
-                contextlib.redirect_stdout(io.StringIO()) as sortie:
-            serveur.main()
-        self.assertIn('tourne déjà : http://localhost:8766', sortie.getvalue())
 
 
 if __name__ == '__main__':

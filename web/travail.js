@@ -1,4 +1,4 @@
-// Le coach lui-même, à côté de la page. Python (grâce à Pyodide) fait tourner ici les mêmes fichiers que sur un ordinateur, et chaque Stockfish calcule dans son propre fil.
+// Le coach lui-même, à côté de la page. Python y tourne grâce à Pyodide, et chaque Stockfish calcule dans son propre fil.
 import {loadPyodide} from './pyodide/pyodide.mjs';
 
 /* ---- Stockfish ---- */
@@ -78,6 +78,19 @@ const echecPython = new Promise((_, echec) => {
   };
 });
 
+let commencer;
+const anciennes = new Promise(suite => { commencer = suite; });      // les données d'une première version pour Android, {nom: contenu} en JSON. La page le dit d'abord
+
+// Une première version les gardait elle-même. Elles restent là-bas tant que celles d'ici n'ont pas survécu à une fermeture.
+function reprendre(FS, fichiers) {
+  if (!fichiers) return;
+  if (FS.readdir('/donnees').includes('joueurs')) return postMessage({reprises: true});
+  for (const [nom, texte] of Object.entries(JSON.parse(fichiers))) {
+    FS.mkdirTree('/donnees/' + nom.split('/').slice(0, -1).join('/'));
+    FS.writeFile('/donnees/' + nom, texte);
+  }
+}
+
 async function demarrer() {
   const [python, fichiers] = await Promise.race([echecPython, Promise.all([loadPyodide(), fetch('coach.json').then(reponse => reponse.json())])]);
   const {FS} = python;
@@ -88,6 +101,7 @@ async function demarrer() {
   mount.idbPersistState = 'lecture';      // rien ne s'enregistre avant la fin de la lecture : ce qui n'est pas encore lu serait effacé
   await new Promise((suite, echec) => FS.syncfs(true, erreur => erreur ? echec(erreur) : suite()));
   mount.idbPersistState = 0;
+  reprendre(FS, await anciennes);
   python.runPython('import sys; sys.path.insert(0, "/coach")');
   const web = python.pyimport('src.web');
   web.demarrer('/donnees', echanger, () => avance, () => new Stockfish(), navigator.hardwareConcurrency || 4);
@@ -95,7 +109,9 @@ async function demarrer() {
 }
 
 const pret = demarrer();
-onmessage = async ({data: {numero, chemin, corps}}) => {
+onmessage = async ({data}) => {
+  if ('anciennes' in data) return commencer(data.anciennes);
+  const {numero, chemin, corps} = data;
   try {
     const reponse = (await pret)(chemin, corps);
     postMessage({numero, ok: reponse.startsWith('200 '), texte: reponse.slice(4)});

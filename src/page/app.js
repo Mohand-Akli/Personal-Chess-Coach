@@ -1,5 +1,6 @@
 // Le chef d'orchestre : l'en-tête, la navigation, les clics et les nouvelles parties. Chaque vue a son propre fichier.
 import {$, CADENCES, NOMS, S, api, cap, heure, icone, pluriel, poser, quand, relire} from './commun.js';
+import {dessin} from './pieces.js';
 import * as accueil from './accueil.js';
 import * as bilan from './bilan.js';
 import * as erreurs from './erreurs.js';
@@ -28,13 +29,18 @@ export function info(texte = '') {
 // La cadence en surbrillance : celle de la vue, de la partie ouverte, ou du tri de la liste.
 const cadenceActive = () => ({parties: parties.liste.cadence, partie: S.partie?.disc, ouverture: null, reglages: null})[S.vue] ?? (['bilan', 'erreurs', 'palier'].includes(S.vue) ? S.cadence : null);
 
+// Le chemin vers le prochain palier, sur une rangée d'échiquier : le pion avance d'une case tous les 14 points environ, et devient Dame à 100.
+function piste(points) {
+  const ici = Math.max(0, Math.min(6, Math.floor(points * 7 / 100)));
+  return `<span class="piste" aria-hidden="true">${[...Array(8).keys()].map(i => `<i${i < ici ? ' class="fait"' : ''}>${i === ici ? dessin('P') : i === 7 ? dessin('Q') : ''}</i>`).join('')}</span>`;
+}
+
 function tuile(c, but, active) {
-  const d = S.etat.disc[c], base = d.prochain - 100, manque = pluriel(d.prochain - d.elo, 'point');
-  const dans = v => Math.max(2, Math.min(100, v - base));
+  const d = S.etat.disc[c], manque = pluriel(d.prochain - d.elo, 'point');
   return `<button type="button" data-cadence="${c}" aria-pressed="${c === active}">
     <span class="tn">${icone(c)}${NOMS[c]} <small>${d.controle}</small></span><span class="num">${d.elo}</span>
     <span class="tv">${d.score.n ? `<b>${d.score.pct} %</b> de victoires` : ''}</span>
-    <span class="tr" aria-hidden="true"><i style="width:${dans(d.elo)}%"></i>${d.record > base && d.record < d.prochain ? `<em style="left:${d.record - base}%"></em>` : ''}</span>
+    ${piste(d.elo - d.prochain + 100)}
     <span class="tx">${c === but.cadence ? `<b>Ton cap : ${d.prochain}</b>, encore ${manque}.` : `Palier ${d.prochain} dans ${manque}.`} Record ${d.record}.</span></button>`;
 }
 
@@ -62,7 +68,6 @@ function dessiner() {
   if (!S.etat.disc[S.cadence]) S.cadence = CADENCES.find(c => S.etat.disc[c]);
   entete();
   VUES[S.vue].dessiner();
-  if (!S.etat.stockfish) $('#vue > .wrap').insertAdjacentHTML('afterbegin', accueil.sansStockfish());
 }
 
 function aller(vue, {haut = true, tout = false} = {}) {
@@ -88,7 +93,8 @@ async function lireAdresse() {
 /* ---- les nouvelles parties : la page dit quand tu reviens, le serveur sait quand demander quoi à chess.com (guet.py) ---- */
 const ABSENCE = 45000, REESSAI = 30000;      // en millisecondes : l'absence après laquelle tu as pu finir une partie, et l'attente après une coupure
 let enCours = false, rappel, manque = false;      // manque : l'heure du rappel est passée pendant que tu étais ailleurs
-let parClic = false, touchee = false;      // touchee : tu te sers de la page depuis le début de la recherche, elle ne change donc pas de vue toute seule
+let parClic = false;      // tu as cliqué sur « Actualiser » : le bouton charge jusqu'à ce que chess.com réponde du neuf
+let touchee = false;      // touchee : tu te sers de la page depuis le début de la recherche, elle ne change donc pas de vue toute seule
 
 async function chercher(motif) {
   if (enCours || !S.etat?.liste) return;
@@ -96,7 +102,7 @@ async function chercher(motif) {
   manque = false;
   clearTimeout(rappel);
   if (motif !== 'rappel') {
-    [parClic, touchee] = [motif === 'clic', false];
+    [parClic, touchee] = [parClic || motif === 'clic', false];
     info('Je regarde si tu as une nouvelle partie…');
   }
   let attente = REESSAI;
@@ -105,12 +111,13 @@ async function chercher(motif) {
     const r = await api('/api/actualiser', {motif});
     if (r.dans > 10 && r.etat === 'attente') {      // le dernier regard date de moins d'une minute
       info(`${S.etat.maj ? `À jour à ${heure(S.etat.maj)}. ` : ''}Je regarde de nouveau dans moins d’une minute.`);
-      tourner(false);
+      tourner(parClic);
     } else if (r.etat !== 'attente') {
       const nouvelles = await arrivees();
       expliquer(r);
-      if (!nouvelles) info(r.jusqua ? `Il peut manquer une partie finie après ${heure(r.jusqua)}.` : parClic ? `Rien de nouveau sur chess.com. Ta dernière partie : ${quand(S.etat.liste[0].fin)}.` : '');
-      tourner(false);
+      if (!nouvelles) info(r.etat === 'copies' ? `Je cherche ta partie. chess.com me fait attendre jusqu’à ${arrivee(r)}.` : parClic ? `Rien de nouveau sur chess.com. Ta dernière partie : ${quand(S.etat.liste[0].fin)}.` : '');
+      parClic &&= !nouvelles && r.etat === 'copies';
+      tourner(parClic);
     }
     attente = r.dans * 1000;
   } catch (e) {
@@ -143,12 +150,12 @@ async function arrivees() {
 }
 
 // chess.com redonne les mêmes listes pendant une demi-heure. D'ici là, ta partie se trouve dans celle de ton adversaire.
+const arrivee = r => heure(60 * Math.ceil(Date.now() / 60000 + r.dans / 60));
 function expliquer(r) {
   $('#contre').hidden = r.etat !== 'copies';
   if (r.etat !== 'copies') return;
-  const a = heure(60 * Math.ceil(Date.now() / 60000 + r.dans / 60));
-  poser($('#copies'), `${r.finie ? `Ta partie finie à ${heure(r.finie)} s’affichera` : 'Si tu viens d’en finir une, elle s’affichera'} toute seule à ${a} : chess.com ne me la montre pas avant.
-    Pour la voir tout de suite, écris le pseudo de ton adversaire.`);
+  poser($('#copies'), `${r.finie ? `Ta partie finie à ${heure(r.finie)} s’affichera` : 'Si tu viens d’en finir une, elle s’affichera'} toute seule à ${arrivee(r)}.
+    L’attente vient de chess.com, pas du coach : après chaque demande, il redonne la même liste pendant environ 30 minutes. Pour voir ta partie tout de suite, écris le pseudo de ton adversaire.`);
 }
 
 async function chercherContre(form) {
@@ -160,6 +167,8 @@ async function chercherContre(form) {
     touchee = false;
     if (await arrivees()) {
       clearTimeout(rappel);
+      parClic = false;
+      tourner(false);
       form.reset();
       form.hidden = true;
     } else echec.textContent = 'Je ne vois pas de nouvelle partie contre ce joueur. Vérifie son pseudo.';
@@ -223,7 +232,6 @@ async function clic(e) {
   touchee = true;
   if (b.id === 'roue') return aller('reglages', {tout: true});
   if (b.id === 'arreter') { arretees = true; S.tache = await api('/api/arreter', {}); return; }
-  if (b.id === 'installe') return verifierStockfish(b);
   if (b.id === 'relire') { if (S.etat.liste) return chercher('clic'); await api('/api/lire', {}); return attendreLecture(); }
   if (b.id === 'autre') { S.etat.pseudo = null; return dessiner(); }
   if (b.id === 'retour') return revenirALaListe();
@@ -235,7 +243,7 @@ async function clic(e) {
     return $(`#onglets [data-vue=${q.vue}]`).focus({preventScroll: true});
   }
   if (q.partie) {
-    const p = S.etat.liste.find(p => p.id === q.partie), refaire = p.vieille && S.vue === 'parties' && S.etat.stockfish && !S.tache.file.length;
+    const p = S.etat.liste.find(p => p.id === q.partie), refaire = p.vieille && S.vue === 'parties' && !S.tache.file.length;
     if (p.t == null || refaire) return demander({id: q.partie});
     try {
       await partie.ouvrir(q.partie, q.au === undefined ? null : +q.au);
@@ -264,14 +272,6 @@ function revenirALaListe() {
   ligne.focus({preventScroll: true});
 }
 
-async function verifierStockfish(bouton) {
-  bouton.disabled = true;
-  const {stockfish} = await api('/api/stockfish', {});
-  await relire();
-  dessiner();
-  info(stockfish ? 'Stockfish est prêt.' : 'Stockfish reste introuvable. Vérifie l’installation, puis réessaie.');
-}
-
 document.addEventListener('click', e => clic(e).catch(erreur => info(erreur.message)));
 
 document.addEventListener('submit', async e => {
@@ -281,6 +281,8 @@ document.addEventListener('submit', async e => {
   if (!await accueil.envoyer(e.target)) return;
   if (avant !== S.etat.pseudo) {      // ce que l'on attendait concernait l'autre joueur
     clearTimeout(rappel);
+    parClic = false;
+    tourner(false);
     $('#contre').hidden = true;
   }
   if (!pret()) return attendreLecture();

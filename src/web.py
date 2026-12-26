@@ -22,7 +22,6 @@ def demarrer(donnees, echange, avance, stockfish, coeurs, client=chesscom):
     global coach
     chesscom.recevoir = recevoir(echange, avance)
     coach = Coach(donnees, client)
-    coach.stockfish = 'navigateur'
 
     def lancer(travail, nombre=min(6, int(coeurs) // 2 + 1)):
         tache = asyncio.ensure_future(mener(travail, stockfish, nombre))
@@ -39,7 +38,7 @@ def repondre(chemin, contenu=None):
 
 # ---------------------------------------------------------------- chess.com
 def recevoir(echange, avance):
-    """Ce qui remplace chesscom.recevoir. echange(adresse, délai) rend le code de la réponse (0 tout seul hors ligne), le contenu, et les trois en-têtes qu'une page a le droit de lire."""
+    """De quoi échanger avec chess.com : le code de sa réponse, son contenu et sa fraîcheur. echange(adresse, délai) rend le code de la réponse (0 tout seul hors ligne), le contenu, et les trois en-têtes qu'une page a le droit de lire."""
     def recevoir(adresse, delai):
         code, *reste = echange(adresse, delai)
         if not code:
@@ -50,7 +49,7 @@ def recevoir(echange, avance):
 
 
 def fraicheur(entetes, maintenant):
-    """Comme chesscom.fraicheur, avec d'autres en-têtes. « Expires » suit de quelques secondes (max-age) l'heure où chess.com a préparé sa réponse. Il manque
+    """(âge d'une réponse, temps pendant lequel son adresse redonnera la même), d'après ses en-têtes. « Expires » suit de quelques secondes (max-age) l'heure où chess.com a préparé sa réponse. Il manque
     quand un relais la donne, ou reste celui d'une réponse plus ancienne : la dernière modification, jamais trop récente, peut alors en dire plus."""
     duree = re.search(r'max-age=(\d+)', entetes.get('cache-control') or '')
     expire, modifiee = _date(entetes.get('expires')), _date(entetes.get('last-modified'))
@@ -108,7 +107,7 @@ class Equipe:
 
 
 async def veiller(equipe, demande, signal, delai):
-    """Ce que fait moteur.veiller, sans fil supplémentaire."""
+    """Évalue une position, mais rend None dès que « signal » est donné. Sans demande : attend ce signal, au plus « delai » secondes."""
     if not demande:
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(signal.wait(), delai)
@@ -124,7 +123,8 @@ async def veiller(equipe, demande, signal, delai):
 
 
 async def mener(travail, stockfish, nombre):
-    """Ce que fait moteur.mener, sans fil supplémentaire."""
+    """Mène un long travail jusqu'à son résultat. À chaque étape, il donne des positions à évaluer (coups, nœuds, variantes) et de quoi suivre leur
+    avancement, puis reçoit leurs évaluations, ou l'erreur qui les a empêchées."""
     equipe, suite = None, functools.partial(next, travail)
     try:
         while True:

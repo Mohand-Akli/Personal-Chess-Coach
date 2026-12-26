@@ -71,11 +71,8 @@ class Variante:
             self.affichee, self.panne = (coups, k), None
             self.reveil.set()
         if self._a_chercher() and not self.occupe:
-            if self.coach.stockfish or self.coach.chercher_stockfish():
-                self.occupe = True
-                self.coach.lancer(self._travailler(), 1)
-            else:
-                self.panne = 'Stockfish n’est pas installé : tu peux jouer, mais sans évaluation.'
+            self.occupe = True
+            self.coach.lancer(self._travailler(), 1)
 
     def _a_chercher(self):
         """Ce que Stockfish doit évaluer maintenant : (coups, effort, variantes), ou None. L'étiquette d'un coup dépend aussi de la position d'avant,

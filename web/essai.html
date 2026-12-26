@@ -80,6 +80,10 @@ async function jusqua(verifier, delai = 90) {
 const resultat = demande => new Promise((suite, echec) => Object.assign(demande, {onsuccess: () => suite(demande.result), onerror: () => echec(demande.error)}));
 const fichiers = mode => base.transaction('FILE_DATA', mode).objectStore('FILE_DATA');
 let base, disparus = 0;
+async function consulter() {
+  base?.close();      // oubliée ouverte, elle ne pourrait plus être effacée
+  base = await resultat(indexedDB.open('/donnees'));
+}
 
 // Coach fermé, ajoute de quoi rendre sa prochaine lecture longue, comme après des années d'utilisation.
 async function garnir() {
@@ -103,7 +107,22 @@ function veiller() {
   veilleur.onmessage = ({data}) => { disparus = Math.max(disparus, data); };
 }
 
+// Touche ces cases d'un échiquier, l'une après l'autre. Chacune : sa colonne et sa rangée, depuis le coin en haut à gauche.
+function toucher(echiquier, ...cases) {
+  const cadre = echiquier.getBoundingClientRect();
+  for (const [x, y] of cases) echiquier.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: cadre.left + cadre.width * (x + .5) / 8, clientY: cadre.top + cadre.height * (y + .5) / 8}));
+}
+
 let f, autre;
+// Une partie analysée, telle que le navigateur la garde.
+async function fiche(id) {
+  await consulter();
+  let garde;
+  await jusqua(async () => { garde = await resultat(fichiers('readonly').get(`/donnees/joueurs/joueur/parties/${id}.json`)); return garde; });
+  return JSON.parse(new TextDecoder().decode(garde.contents));
+}
+// Ce que donne l'analyse de la partie de l'Opéra. À remplacer quand une règle ou un effort change : l'essai affiche alors la nouvelle.
+const EMPREINTE = '8b07187f8779';
 const sur = navigator.userAgent.match(/iPhone|Firefox|Chrome|Safari/)[0];
 
 async function essayer() {
@@ -171,16 +190,31 @@ async function essayer() {
     await f.jusqua(() => f.dit('#coups').includes('Td8#'));
     if (wakeLock && ecran.join() !== 'screen,fini,screen,fini') throw Error(`la page a demandé : « ${ecran} »`);
   });
+  await etape('Les étiquettes et les évaluations sont les mêmes que partout ailleurs', async () => {
+    const dit = JSON.stringify((await fiche(1)).m.map(m => [m.s, m.c, m.e]));
+    const empreinte = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(dit)))].slice(0, 6).map(n => n.toString(16).padStart(2, '0')).join('');
+    if (empreinte !== EMPREINTE) throw Error(`ce navigateur trouve ${empreinte} : ${dit}`);
+  });
   await etape('Un coup joué sur l’échiquier est évalué', async () => {
     f.$('[data-aller=debut]').click();
     await f.jusqua(() => f.$('#echiquier .pr'));
-    const echiquier = f.$('#echiquier'), cadre = echiquier.getBoundingClientRect();
-    for (const rangee of [6, 4]) echiquier.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: cadre.left + cadre.width * 3.5 / 8, clientY: cadre.top + cadre.height * (rangee + .5) / 8}));
+    toucher(f.$('#echiquier'), [3, 6], [3, 4]);
     await f.jusqua(() => f.$('.coup .bg') && /\d/.test(f.dit('.coup .ev')) && !f.dit('#mieux').endsWith('…'));
     if (!f.dit('#explication').startsWith('1.d4 est ')) throw Error(`la page dit : « ${f.dit('#explication')} »`);      // la partie, elle, commence par 1.e4
   });
+  await etape('Une erreur se rejoue jusqu’au bon coup', async () => {
+    f.$('#retour').click();
+    f.$('[data-partie="2"]').click();      // le mat du berger, subi avec les Noirs
+    await f.jusqua(() => f.dit('h1').includes('Défaite'));
+    f.$('[data-vue=erreurs]').click();
+    await f.jusqua(() => f.$('#diagramme .pr'));
+    const {b: coup} = (await fiche(2)).m[5];      // ce qu'il fallait jouer à la place de 3...Nf6
+    toucher(f.$('#diagramme'), ...[coup.slice(0, 2), coup.slice(2, 4)].map(nom => [7 - 'abcdefgh'.indexOf(nom[0]), nom[1] - 1]));
+    await f.jusqua(() => f.dit('#mot').startsWith('Bravo'));
+    f.$('[data-vue=parties]').click();
+  });
   await etape('Tout est encore là après un rechargement', async () => {
-    base = await resultat(indexedDB.open('/donnees'));
+    await consulter();
     for (let i = 0; i < 100 && !await resultat(fichiers('readonly').count('/donnees/joueurs/joueur/parties/1.json')); i++) await attendre(50);      // enregistrer prend un instant
     await f.recharger();
     await f.jusqua(() => f.parties() === 4 && f.dit('#p1').includes('Précision'));
@@ -225,6 +259,34 @@ async function essayer() {
     await f.jusqua(() => f.parties() === 5);
     const versions = ['.marque', 'h1'].map(ou => f.dit(ou).includes('version 2') ? 2 : 1);      // un texte de index.html, un autre de parties.js
     if (versions.includes(1)) throw Error(`version ${versions.join(' et ')}`);
+  });
+  await etape('Les données des premières versions pour Android sont reprises', async () => {
+    await fiche(1);
+    const anciennes = {};
+    for (const nom of await resultat(fichiers('readonly').getAllKeys())) {
+      if (nom.endsWith('.json')) anciennes[nom.slice('/donnees/'.length)] = new TextDecoder().decode((await resultat(fichiers('readonly').get(nom))).contents);
+    }
+    await nettoyer();
+    localStorage.setItem('anciennes', JSON.stringify(anciennes));
+    await envoyer('/ordre', {version: 2});      // une version qui se croit dans cette application (essayer.py)
+    f = new Fenetre();
+    await f.jusqua(() => f.parties() === 5 && f.dit('#p1').includes('Précision'));
+    await fiche(1);
+    if (!localStorage.getItem('anciennes')) throw Error('elles sont effacées avant d’être à l’abri');
+    await f.recharger();
+    await f.jusqua(() => f.parties() === 5 && f.dit('#p1').includes('Précision'));
+    await jusqua(() => !localStorage.getItem('anciennes'));
+  });
+  await etape('« Actualiser » charge jusqu’à ce que chess.com réponde du neuf', async () => {
+    const bouton = () => f.$('#maj').classList.contains('va');
+    await f.jusqua(() => !bouton());
+    f.cadre.contentWindow.reponses = [{etat: 'copies', dans: 3, jusqua: Date.now() / 1000 - 600, finie: null}];      // essayer.py : la page les reçoit à la place des vraies
+    f.$('#maj').click();
+    await f.jusqua(() => f.dit('#info').includes('Je cherche ta partie'));
+    await attendre(1500);
+    if (!bouton()) throw Error('le bouton ne charge plus');
+    await f.jusqua(() => !bouton() && f.dit('#info').includes('Rien de nouveau'));
+    if (!f.$('#contre').hidden) throw Error('la page demande encore un adversaire');
   });
   await etape('Aucun fichier ne disparaît, même un instant', async () => {
     if (disparus) throw Error(`il en a manqué ${disparus} pendant une ouverture`);

@@ -1,4 +1,4 @@
-"""Le coach lui-même : tes réglages, tes parties, les analyses en cours. La page lui parle à travers serveur.py.
+"""Le coach lui-même : tes réglages, tes parties, les analyses en cours. La page lui parle à travers demandes.py.
 
 Tout est rangé dans le dossier « donnees », sur ton appareil :
 - reglages.json : ton pseudo et les joueurs à ignorer ;
@@ -11,7 +11,6 @@ Tout est rangé dans le dossier « donnees », sur ton appareil :
 import collections
 import json
 import os
-import sys
 import threading
 import time
 
@@ -22,8 +21,6 @@ from .ouvertures import Livre
 from .repertoire import repertoire
 from .variante import Variante
 
-RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DONNEES = os.path.join(RACINE, 'donnees')
 JOUR = 86400
 
 
@@ -68,23 +65,18 @@ def trop_courte(ligne):
 
 
 class Coach:
-    def __init__(self, donnees=DONNEES, client=chesscom):
+    """lancer(travail, nombre) mène un long travail à côté des demandes de la page, avec ce nombre de Stockfish : web.demarrer le lui donne."""
+
+    def __init__(self, donnees, client=chesscom):
         self.donnees, self.client = donnees, client      # client : la source des parties, remplacée dans les tests
         self.livre = Livre()
-        self.verrou = threading.RLock()      # protège les données
-        self.reseau = threading.Lock()       # une seule demande à la fois à chess.com
+        self.verrou, self.reseau = threading.RLock(), threading.Lock()      # pour les tests seulement : eux mènent les longs travaux dans un autre fil
         self.reglages = lire(self._chemin('reglages.json'), {})
-        self.stockfish = moteur.trouver(self.reglages.get('stockfish'))
         self.file = collections.deque()      # parties à analyser, dans l'ordre des demandes
         self.tache = {'faites': 0}
         self.occupe = False                  # une analyse est en cours, une seule à la fois
-        self.signaler = lambda faites, restantes: None      # l'application Android y branche sa notification
-        self.lancer = self._en_arriere_plan      # comment mener un long travail : web.py fait autrement
         self.variante = Variante(self)       # les coups que tu essaies sur l'échiquier
         self._charger(self.reglages.get('pseudo'))
-
-    def _en_arriere_plan(self, travail, nombre=None):
-        threading.Thread(target=moteur.mener, args=(travail, self.stockfish, nombre), daemon=True).start()
 
     # ------------------------------------------------------------ le joueur
     def _chemin(self, *noms):
@@ -95,7 +87,7 @@ class Coach:
 
     def _charger(self, pseudo):
         self.pseudo = pseudo if chesscom.pseudo_valide(pseudo) else None
-        self.historique, self.parties, self.photos, self.ecrits = [], {}, {}, {}
+        self.historique, self.parties, self.photos, self.ecrits, self.trouves = [], {}, {}, {}, []
         self._repertoire = (None, None)
         self.ratees = set()      # parties que Stockfish n'a pas pu analyser : on ne les propose plus d'office
         self.lecture = None      # avancement de la toute première lecture des parties
@@ -103,6 +95,7 @@ class Coach:
         if self.pseudo:
             self.historique = lire(self._du_joueur('historique.json'), [])
             self.photos = lire(self._du_joueur('photos.json'), {})
+            self.trouves = lire(self._du_joueur('trouves.json'), [])
             self.ecrits = lire(self._du_joueur('conseils.json'), {}, ecarter=False)      # écrit à la main : on n'y touche pas
             dossier = self._du_joueur('parties')
             if os.path.isdir(dossier):
@@ -282,14 +275,8 @@ class Coach:
         return adresse
 
     # ------------------------------------------------------------ les analyses, avec Stockfish
-    def chercher_stockfish(self):
-        self.stockfish = moteur.trouver(self.reglages.get('stockfish'))
-        return self.stockfish
-
     def demander(self, ids):
         """Ajoute des parties à la file d'analyse."""
-        if not self.stockfish and not self.chercher_stockfish():
-            raise Refus('Stockfish n’est pas installé : sans lui, le coach ne peut pas analyser tes parties.')
         with self.verrou:
             lignes = {h['id']: h for h in self.historique}
             for i in ids:
@@ -325,7 +312,6 @@ class Coach:
         """Analyse les parties de la file, l'une après l'autre."""
         while True:
             with self.verrou:
-                self.signaler(self.tache['faites'], len(self.file))
                 if not self.file:
                     self.occupe = False
                     return
@@ -373,16 +359,25 @@ class Coach:
             except ValueError as e:
                 raise Refus(str(e))
 
+    def retenir(self, i, k):
+        """Dans « Mes erreurs », tu as trouvé un bon coup là où tu t'étais trompé : le demi-coup k de cette partie."""
+        with self.verrou:
+            partie, cle = self.parties.get(str(i)), '%s-%s' % (i, k)
+            if not partie or type(k) is not int or not 0 <= k < len(partie['m']):
+                raise Refus('Ce coup est introuvable.')
+            if cle not in self.trouves:
+                self.trouves.append(cle)
+                ecrire(self._du_joueur('trouves.json'), self.trouves)
+
     # ------------------------------------------------------------ ce que la page affiche
     def etat(self):
         """Tout ce dont la page a besoin, sauf le détail des parties."""
         with self.verrou:
-            e = {'stockfish': bool(self.stockfish), 'systeme': {'darwin': 'mac', 'win32': 'windows', 'android': 'android', 'emscripten': 'web'}.get(sys.platform, 'linux'),
-                 'pseudo': self.pseudo, 'exclus': self.reglages.get('exclus', []), 'lecture': self.lecture}
+            e = {'pseudo': self.pseudo, 'exclus': self.reglages.get('exclus', []), 'lecture': self.lecture}
             if not self.pseudo or not self.historique:
                 return e
             etapes, analysees = stats.paliers(self.historique), [p for p in self.parties.values() if p['compte']]
-            e.update(maj=self.guet.vu, courbe=stats.courbes(self.historique), paliers=etapes, disc={}, conseils={}, date=self.ecrits.get('date'))
+            e.update(maj=self.guet.vu, courbe=stats.courbes(self.historique), paliers=etapes, disc={}, conseils={}, date=self.ecrits.get('date'), trouves=self.trouves)
             for c in stats.CADENCES:
                 niveau = stats.niveau(self.historique, c, etapes)
                 if niveau:

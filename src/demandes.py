@@ -1,4 +1,4 @@
-"""Ce que la page peut demander au coach, et comment il répond. serveur.py reçoit ses demandes sur un ordinateur ou un téléphone, web.py dans un navigateur."""
+"""Ce que la page peut demander au coach, et comment il répond."""
 import json
 import re
 import traceback
@@ -10,7 +10,7 @@ ILLISIBLE = 400, {'erreur': 'Demande illisible.'}
 INTROUVABLE = 404, {'erreur': 'Introuvable.'}
 
 
-def repondre(coach, chemin, contenu=None, detail=''):
+def repondre(coach, chemin, contenu=None):
     """La réponse à une demande : son code, et un objet. contenu : le JSON envoyé par la page, ou None quand elle veut seulement lire.
     Une demande refusée ou une erreur imprévue donne toujours une réponse lisible sur la page."""
     try:
@@ -21,12 +21,10 @@ def repondre(coach, chemin, contenu=None, detail=''):
         return 502, {'erreur': str(e)}
     except Exception as e:
         traceback.print_exc()
-        return 500, {'erreur': 'Le coach a rencontré un problème : %s.%s' % (str(e) or repr(e), detail)}
+        return 500, {'erreur': 'Le coach a rencontré un problème : %s.' % (str(e) or repr(e))}
 
 
 def _donner(coach, chemin):
-    if chemin == '/api/ping':
-        return 200, {'coach': True}
     if chemin == '/api/etat':
         return 200, coach.etat()
     if chemin == '/api/tache':
@@ -69,6 +67,11 @@ def _essayer(coach, q):
     return {}
 
 
+def _trouve(coach, q):
+    coach.retenir(q.get('id'), q.get('k'))
+    return {}
+
+
 ACTIONS = {
     '/api/joueur': _joueur,
     '/api/lire': _lire,
@@ -77,5 +80,5 @@ ACTIONS = {
     '/api/analyser': _analyser,
     '/api/arreter': lambda coach, q: coach.arreter(),
     '/api/variante': _essayer,
-    '/api/stockfish': lambda coach, q: {'stockfish': bool(coach.chercher_stockfish())},
+    '/api/trouve': _trouve,
 }

@@ -8,14 +8,14 @@ import math
 import re
 import statistics
 
-from . import chesscom, explications
-from .echecs import VALEURS, Position, case, lire_pgn, nom_case
+from . import chesscom, explications, moteur
+from .echecs import VALEURS, Position, lire_pgn, nom_case
 from .explications import bilan_materiel, fr
 
 NULLES = ('agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient')
 # Dans l'ordre du tableau de chess.com : Brillant, Excellent, Délicat, Théorique, Meilleur, Très bien, Bon, Imprécision, Erreur, Manqué, Gaffe
 ETIQUETTES = ('brillant', 'excellent', 'delicat', 'theorique', 'meilleur', 'tres_bien', 'bon', 'imprecision', 'erreur', 'manque', 'gaffe')      # et « force »
-REGLES = 2      # à augmenter quand la façon de donner les étiquettes change : les parties analysées avant sont alors proposées à refaire
+REGLES = 3      # à augmenter quand la façon de donner les étiquettes change : les parties analysées avant sont alors proposées à refaire
 FAUTE_GRAVE = 20      # points de chances de gagner perdus en un seul coup
 DEBUTANT = 1000       # sous cet Elo, chess.com est plus généreux : un fou contre deux pions compte déjà comme un sacrifice
 FINS = {'checkmated': 'par échec et mat', 'resigned': 'par abandon', 'timeout': 'au temps', 'abandoned': 'par abandon de partie',
@@ -56,7 +56,7 @@ def resultat(d):
 
 # ---------------------------------------------------------------- analyse
 def analyser(partie, pseudo, livre, progres=lambda fait, total: None, noeuds=(60000, 250000)):
-    """Analyse une partie telle que chess.com la donne, par étapes : moteur.mener évalue les positions qu'elle demande, et rend l'analyse.
+    """Analyse une partie telle que chess.com la donne, par étapes : web.mener évalue les positions qu'elle demande, et rend l'analyse.
     « noeuds » : effort par position, puis pour les coups qui semblent mauvais."""
     moi = 'white' if partie['white']['username'].lower() == pseudo.lower() else 'black'
     lui = 'black' if moi == 'white' else 'white'
@@ -153,7 +153,7 @@ def etiqueter(d, livre):
         if e in ('meilleur', 'tres_bien') and autre:
             sans_lui = points(autre, r)
             x['seul_bon'] = w0 - sans_lui >= .3 and w0 > .1
-            punition = cadeau >= .1 and prec['etiquette'] != 'manque' and w0 - cadeau <= .6 and w1 >= .4      # l'erreur d'en face a changé la partie
+            punition = cadeau >= .1 and prec['etiquette'] != 'manque' and w1 >= .4      # l'adversaire vient de se tromper, et le coup en profite
             if w1 >= .45 and not deja_gagne(sans_lui, w0) and sacrifice(p, coup, 1 if elo < DEBUTANT else 2):
                 e = 'brillant'
             elif premier and not reprise and (x['seul_bon'] or punition):
@@ -165,30 +165,30 @@ def etiqueter(d, livre):
 
 def selon_la_perte(x, prec, raideur):
     """Les règles que publie chess.com, en points attendus perdus : très bien sous 0,02, bon sous 0,05, imprécision sous 0,10, erreur sous 0,20, gaffe au-delà.
-    Une gaffe perd aussi du matériel ou permet un mat. « Manqué » : l'adversaire vient de se tromper, et le coup laisse passer cette chance sans perdre de pièce.
+    Une gaffe perd aussi du matériel ou permet un mat. « Manqué » : l'adversaire vient de se tromper, et le coup laisse passer cette chance sans perdre plus d'un pion.
     Seul le premier choix de Stockfish est « meilleur » : un coup aussi bon est « très bien »."""
     perdus, cadeau = points_perdus(x, raideur), points_perdus(prec, raideur) if prec else 0
     avant, apres = x['avant'], x['apres']
     if avant['t'] != apres['t']:
         perdus = max(perdus, .02)      # un mat apparaît ou disparaît : au mieux, un bon coup
-    if perdus >= .1 and cadeau >= .08 and bilan_materiel(x['fen'], [x['uci']] + x['reponse_uci'][:3], x['blancs'], 4) > -3:
+    if perdus >= .1 and cadeau >= .08 and bilan_materiel(x['fen'], [x['uci']] + x['reponse_uci'][:3], x['blancs'], 4) > -2:
         return 'manque'
     if perdus >= .2:
         return 'gaffe' if coute(x) else 'erreur'
     if perdus >= .1:
         return 'erreur'
-    if avant['t'] == apres['t'] == 'cp' and -1000 <= avant['v'] <= -200 and avant['v'] + apres['v'] >= 100:
+    if avant['t'] == apres['t'] == 'cp' and -1500 <= avant['v'] <= -200 and avant['v'] + apres['v'] >= 100:
         return 'erreur'      # déjà perdu ou presque, et le coup coûte encore l'équivalent d'un pion
     return 'imprecision' if perdus >= .05 else 'bon' if perdus >= .02 else 'tres_bien'
 
 
 def face_au_mat(x, raideur):
-    """L'étiquette quand un mat forcé est en vue, ou None. C'est la distance du mat qui compte alors : la tenir est le meilleur coup, même s'il y en a d'autres,
-    mater plus lentement ou être maté plus vite reste très bien. Laisser filer un mat en 3 ou moins est manqué, le permettre dans une position perdue est une erreur."""
+    """L'étiquette d'un coup que Stockfish ne joue pas en premier, quand un mat forcé est en vue, ou None. C'est la distance du mat qui compte alors : la tenir est très bien,
+    mater plus lentement ou être maté plus vite est bon. Laisser filer un mat en 3 ou moins est manqué, le permettre dans une position perdue est une erreur."""
     avant, apres = (e['v'] if e['t'] == 'mate' else None for e in (x['avant'], x['apres']))      # positif : le camp au trait mate, 0 : il est mat
     if avant and apres is not None and (apres <= 0 if avant > 0 else apres > 0):      # le même camp mate, avant comme après
         tenu = -apres < avant if avant > 0 else apres >= -avant
-        return 'meilleur' if tenu else 'manque' if avant == 1 else 'tres_bien'
+        return 'tres_bien' if tenu else 'manque' if avant == 1 else 'bon'
     if avant and 0 < avant <= 3:
         return 'manque'
     if avant is None and apres and 0 < apres <= 3 and points(x['avant'], raideur) < .2:
@@ -260,10 +260,16 @@ def delicat(coups, k, raideur):
 
 
 # ---------------------------------------------------------------- précision et notes
+def grande_echelle(e):
+    """L'évaluation telle qu'un Stockfish complet la donnerait : chess.com s'en sert pour la précision, et du Lite pour l'aperçu de fin de partie."""
+    return e if e['t'] == 'mate' else {'t': 'cp', 'v': moteur.vers_complet(e['v'])}
+
+
 def exactitude(coups):
     """Précision d'une liste de coups, de 0 à 100. chess.com garde sa formule secrète : celle-ci est réglée sur ses précisions officielles,
     de 100 à 3400 Elo (209 parties, 4 points d'écart en moyenne). Un coup forcé ne compte pas."""
-    notes = [math.exp(-7 * points_perdus(x, .0016)) for x in coups if not x['seul']]
+    entiers = [dict(x, avant=grande_echelle(x['avant']), apres=grande_echelle(x['apres'])) for x in coups if not x['seul']]
+    notes = [math.exp(-7 * points_perdus(x, .0016)) for x in entiers]
     return round(max(0, 100 - 198 * (1 - statistics.mean(notes))), 1) if notes else None
 
 

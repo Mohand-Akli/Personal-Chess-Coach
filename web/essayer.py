@@ -1,4 +1,4 @@
-"""Essaie la version pour navigateur dans un vrai navigateur, comme le ferait un nouvel utilisateur, sans contacter chess.com.
+"""Essaie le coach dans un vrai navigateur, comme le ferait un nouvel utilisateur, sans contacter chess.com.
 
     python3 web/essayer.py chrome        (ou edge, firefox, safari, iphone)
 
@@ -18,11 +18,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(ICI)]
-from src import chesscom                              # noqa: E402
-from tests.outils import JOUR, OPERA, FauxChessCom    # noqa: E402
-from web import construire                            # noqa: E402
+from tests.outils import JOUR, FauxChessCom    # noqa: E402
+from web import construire                     # noqa: E402
 
 RACINE = '/Personal-Chess-Coach/'
+BERGER = '1.e4 e5 2.Qh5 Nc6 3.Bc4 Nf6 4.Qxf7#'      # le mat du berger : une gaffe à rejouer
 TYPES = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript; charset=utf-8', 'mjs': 'text/javascript; charset=utf-8', 'css': 'text/css; charset=utf-8',
          'json': 'application/json; charset=utf-8', 'txt': 'text/plain; charset=utf-8', 'wasm': 'application/wasm', 'webmanifest': 'application/manifest+json',
          'png': 'image/png', 'zip': 'application/zip'}
@@ -122,8 +122,8 @@ class ChessCom(Reponse):
     def pgn(g):
         fin = time.gmtime(g['end_time'])
         entetes = {'Event': 'Live Chess', 'White': g['white']['username'], 'Black': g['black']['username'], 'Result': '1-0', 'WhiteElo': 800, 'BlackElo': 800, 'TimeControl': g['time_control'],
-                   'Termination': 'Joueur won by checkmate', 'EndDate': time.strftime('%Y.%m.%d', fin), 'EndTime': time.strftime('%H:%M:%S', fin), 'Link': g['url']}
-        return ''.join('[%s "%s"]\n' % x for x in entetes.items()) + '\n' + OPERA + ' 1-0'
+                   'Termination': g['white']['username'] + ' won by checkmate', 'EndDate': time.strftime('%Y.%m.%d', fin), 'EndTime': time.strftime('%H:%M:%S', fin), 'Link': g['url']}
+        return ''.join('[%s "%s"]\n' % x for x in entetes.items()) + '\n' + g['pgn'].split('\n\n')[1] + ' 1-0'
 
 
 def servir(classe):
@@ -158,15 +158,19 @@ def suivre(delai):
 
 
 def main():
-    options = argparse.ArgumentParser(description='Essaie la version pour navigateur dans un vrai navigateur.')
+    options = argparse.ArgumentParser(description='Essaie le coach dans un vrai navigateur.')
     options.add_argument('navigateur', choices=NAVIGATEURS)
     options.add_argument('--delai', type=int, default=300, help='secondes avant d’abandonner (300 par défaut)')
     options = options.parse_args()
     for numero in range(1, 5):
-        ChessCom.client.ajouter(numero, int(time.time()) - numero * 40 * JOUR)      # une par mois, ou presque
+        autre = {'blancs': 'Adversaire', 'noirs': 'Joueur', 'coups': BERGER} if numero == 2 else {}      # la deuxième est perdue, avec les Noirs
+        ChessCom.client.ajouter(numero, int(time.time()) - numero * 40 * JOUR, **autre)      # une par mois, ou presque
     composants, essai = construire.composants(), [('chesscom.py', construire.CHESSCOM, servir(ChessCom)), ('navigateur.js', '}, 25000);', '}, 3000);')]      # l'essai est plus impatient
     nouveautes = [('index.html', '>Mon coach échecs</p>', '>Mon coach échecs, version 2</p>'), ('parties.js', "'Tes parties'", "'Tes parties, version 2'")]
-    Site.versions = [construire.fabriquer(composants, essai), construire.fabriquer(composants, essai + nouveautes)]
+    telephone = '{allumer() {}, anciennes: () => localStorage.getItem("anciennes"), oublier: () => localStorage.removeItem("anciennes")}'
+    android = [('navigateur.js', 'const {Telephone} = window;', 'const Telephone = %s;' % telephone),
+               ('app.js', 'const r = await api(', 'const r = window.reponses?.shift() ?? await api(')]
+    Site.versions = [construire.fabriquer(composants, essai + suite) for suite in ([], nouveautes, android)]
     profil = tempfile.mkdtemp()
     programme = ouvrir(options.navigateur, servir(Site) + '/essai.html', profil)
     try:

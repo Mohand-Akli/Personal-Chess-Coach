@@ -91,7 +91,7 @@ class FauxStockfish:
         if self.panne:
             raise RuntimeError('Error: ce que dit JavaScript')
         p = Position()
-        for uci in ordres.split('\n')[1].split()[3:]:
+        for uci in ordres.split('\n')[2].split()[3:]:
             p = p.jouer(p.lire_uci(uci))
         coup = p.uci(p.legaux()[0])
         return 'info depth 1 multipv 1 score cp 20 nodes 9 pv %s\nbestmove %s' % (coup, coup)
@@ -136,7 +136,7 @@ class LeCoachDansLaPage(unittest.IsolatedAsyncioTestCase):
 
     async def test_le_premier_lancement(self):
         code, etat = self.demander('/api/etat')
-        self.assertEqual((code, etat['pseudo'], etat['stockfish']), (200, None, True))
+        self.assertEqual((code, etat['pseudo']), (200, None))
         self.assertEqual(self.demander('/api/joueur', {'pseudo': 'inconnu'})[0], 400)
         self.assertEqual(self.demander('/api/joueur', {'pseudo': 'joueur'}), (200, {}))
         avancees = set()      # la page suit la lecture, mois par mois
@@ -157,7 +157,7 @@ class LeCoachDansLaPage(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([self.demander('/api/partie/%d' % n)[0] for n in range(1, 5)], [200] * 4)
         self.assertEqual(len(FauxStockfish.lances), 3)      # quatre cœurs : trois moteurs, les mêmes d'un bout à l'autre
         self.assertTrue(all(m.demandes for m in FauxStockfish.lances))
-        self.assertRegex(FauxStockfish.lances[0].demandes[0], r'^setoption name MultiPV value 2\nposition startpos\ngo nodes \d+$')
+        self.assertRegex(FauxStockfish.lances[0].demandes[0], r'^ucinewgame\nsetoption name MultiPV value 2\nposition startpos\ngo nodes \d+$')
 
     async def test_arreter(self):
         await self.inscrire()
@@ -227,7 +227,7 @@ class LeCoachDansLaPage(unittest.IsolatedAsyncioTestCase):
             await self.attendre(lambda: arret.is_set())
             while not self.essayer('d2d4')['fini']:
                 await asyncio.sleep(0)
-        self.assertEqual([d.split('\n')[1:] for d in FauxStockfish.lances[0].demandes[:2]], [['position startpos moves %s' % c, 'go nodes 10000'] for c in ('e2e4', 'd2d4')])
+        self.assertEqual([d.split('\n')[2:] for d in FauxStockfish.lances[0].demandes[:2]], [['position startpos moves %s' % c, 'go nodes 10000'] for c in ('e2e4', 'd2d4')])
         self.assertNotIn(('e2e4',), web.coach.variante.avis)
         self.demander('/api/variante', {})
 
@@ -246,7 +246,7 @@ class LAnalyse(unittest.IsolatedAsyncioTestCase):
         """Les positions finissent dans le désordre, les réponses restent dans l'ordre."""
         class Lent(FauxStockfish):
             async def demander(self, ordres):
-                coups = ordres.split('\n')[1].split()[3:]
+                coups = ordres.split('\n')[2].split()[3:]
                 for _ in range(10 - len(coups)):
                     await asyncio.sleep(0)
                 return 'info depth 1 score cp %d pv e2e4' % len(coups)

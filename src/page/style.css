@@ -129,9 +129,13 @@ main > .wrap { gap: clamp(22px, 2.6vw, 34px); }
 .tn small { color: var(--discret); font: 600 14px/1.2 var(--lecture); white-space: nowrap; }
 .tv { color: var(--discret); font-size: 15px; text-align: right; }
 .tv b { color: var(--texte); }
-.tr { position: relative; grid-column: 1 / -1; display: block; height: 8px; margin-top: 4px; border-radius: 4px; background: var(--creux); }
-.tr i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--vert); }
-.tr em { position: absolute; top: -3px; width: 3px; height: 14px; margin-left: -1px; border-radius: 1px; background: #fff; }
+.piste { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(8, 1fr); margin: 5px 0 2px; overflow: hidden; border-radius: 4px; }
+.piste i { position: relative; aspect-ratio: 1; background: var(--clair); }
+.piste i:nth-child(odd) { background: var(--fonce); }
+.piste .fait { background: #a9c98b; }
+.piste .fait:nth-child(odd) { background: #6b9d53; }
+.piste .pc { position: absolute; inset: 5%; width: 90%; height: 90%; }
+.piste i:last-child .pc { opacity: .4; }
 .tx { grid-column: 1 / -1; color: var(--discret); font-size: 14px; line-height: 1.35; }
 .tx b { color: var(--cyan); }
 
@@ -296,6 +300,14 @@ p.lp { display: block; max-width: none; }
 .cps button[aria-current=true], .mv button[aria-current=true] { background: var(--cyan); color: #06202b; }
 .cps [aria-current=true] small { color: #06202b; }
 
+/* ---- le résumé de la partie ---- */
+.ap { display: grid; grid-template-columns: 1.15fr; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 6px; border-radius: 10px; background: var(--panneau); }
+.ap > * { display: grid; justify-items: center; align-content: center; gap: 5px; padding: 9px 2px 8px; background: none; font-size: 14px; line-height: 1.3; }
+.ap > * + * { border-left: 1px solid var(--trait); }
+.ap button:hover { background: var(--bouton); }
+.ap .bg { width: 28px; height: 28px; }
+.ap b { font: 800 24px/1.05 var(--titres); }
+
 /* ---- le tableau des étiquettes ---- */
 .tb { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .tb .v { width: 23%; }
@@ -373,6 +385,7 @@ button.nb:hover { background: var(--bouton); }
 .lg small { font-size: 14px; font-weight: 600; }
 .pas { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .say { min-height: 4.7em; }
+.say .b1 { justify-self: start; }
 
 /* ---- palier ---- */
 .ck4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
@@ -429,6 +442,8 @@ button.nb:hover { background: var(--bouton); }
   #tuiles { grid-template-columns: repeat(auto-fit, minmax(8.5ch, 1fr)); }      /* moins de colonnes si tu agrandis le texte */
   #tuiles button { grid-template-columns: 1fr; }
   .tv { text-align: left; }
+  .piste { margin: 9px 0 6px; overflow: visible; }      /* cases minuscules : les pièces débordent, pour rester lisibles */
+  .piste .pc { z-index: 1; inset: -35%; width: 170%; height: 170%; }
   .tn small { display: block; }
   .act { width: 100%; }
   #maj { flex: 1; }
