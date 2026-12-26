@@ -57,7 +57,18 @@ def _lire(coach, q):
 
 
 def _analyser(coach, q):
+    if q.get('reprendre'):
+        return coach.reprendre()
+    if 'nombre' in q:
+        if type(q['nombre']) is not int or q['nombre'] < 1:
+            raise Refus('Écris combien de parties tu veux analyser.')
+        return coach.demander(coach.a_faire(q.get('cadence'), q['nombre']))
     return coach.demander([str(q['id'])] if 'id' in q else coach.dernieres(q.get('cadence')))
+
+
+def _portee(coach, q):
+    coach.etendre(q.get('toutes'))
+    return {}
 
 
 def _essayer(coach, q):
@@ -79,6 +90,7 @@ ACTIONS = {
     '/api/contre': lambda coach, q: {'nouvelles': coach.contre(q.get('pseudo'))},
     '/api/analyser': _analyser,
     '/api/arreter': lambda coach, q: coach.arreter(),
+    '/api/portee': _portee,
     '/api/variante': _essayer,
     '/api/trouve': _trouve,
 }

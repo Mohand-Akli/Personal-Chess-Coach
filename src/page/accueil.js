@@ -24,8 +24,7 @@ export function accueil() {
 const STOCKFISH = `Stockfish 19, dans sa version légère pour navigateur, est fourni avec le coach. C’est un logiciel libre : voici <a href="licences.txt" target="_blank">les licences</a>
   et <a href="https://github.com/nmrugg/stockfish.js/tree/v19.0.2" target="_blank" rel="noopener">son code source</a>.`;
 
-const donnees = () => window.Telephone ? 'Dans l’application, sur ton téléphone. Si tu la désinstalles, elles s’effacent.'      // celle d'Android
-  : navigator.standalone ? 'Dans le coach, sur ton appareil. Si tu supprimes son icône de l’écran d’accueil, elles s’effacent.'      // un iPhone ou un iPad
+const donnees = () => navigator.standalone ? 'Dans le coach, sur ton appareil. Si tu supprimes son icône de l’écran d’accueil, elles s’effacent.'      // un iPhone ou un iPad
   : 'Sur ton appareil, gardées par ce navigateur. Si tu effaces les données du site, elles s’effacent aussi.';
 
 export function reglages() {

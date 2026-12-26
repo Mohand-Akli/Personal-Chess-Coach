@@ -4,6 +4,7 @@
 """
 import collections
 import datetime
+import math
 import statistics
 import time
 
@@ -11,7 +12,8 @@ from .analyse import FAUTE_GRAVE
 from .explications import fr
 
 CADENCES = ('bullet', 'blitz', 'rapide')      # l'ordre dans lequel on passe les paliers
-FENETRE = {'bullet': 50, 'blitz': 50, 'rapide': 100}      # nombre de parties récentes étudiées
+FENETRE = {'bullet': 50, 'blitz': 50, 'rapide': 100}      # nombre de parties récentes étudiées, quand tu ne les veux pas toutes
+EXEMPLES = 100      # fautes à rejouer, par famille : les plus récentes
 PROVISOIRES = 15      # tes premières parties ne comptent pas pour les paliers : l'Elo y bouge trop
 PAUSE = 180 * 86400      # sans partie depuis six mois, une cadence n'entre plus dans l'ordre des paliers
 
@@ -55,9 +57,11 @@ def _resultats(liste):
 
 
 # ---------------------------------------------------------------- à partir de l'historique, analysé ou non
-def score(historique, cadence):
-    """Les résultats de tes dernières parties classées. Ils changent dès que tu actualises."""
-    recentes = [h for h in historique if h['compte'] and h['cadence'] == cadence][-FENETRE[cadence]:]
+def score(historique, cadence, depuis=math.inf):
+    """Les résultats de tes dernières parties classées, ou de toutes celles jouées depuis une date si elles sont plus nombreuses.
+    Ils changent dès que tu actualises."""
+    toutes = [h for h in historique if h['compte'] and h['cadence'] == cadence]
+    recentes = toutes[-max(FENETRE[cadence], sum(h['fin'] >= depuis for h in toutes)):]
     k = 20 if len(recentes) >= 40 else max(1, len(recentes) // 2)
 
     def tranche(liste):
@@ -160,9 +164,9 @@ def sortie(parties):
     return {camp: moyenne([p['m'][min(19, len(p['m']) - 1)]['v'] for p in parties if p['moi']['c'] == c and p['m']], 0) for camp, c in (('blancs', 'w'), ('noirs', 'b'))}
 
 
-def bilan(parties, cadence):
-    """Tout ce que montrent « Mon bilan » et « Mes erreurs » dans une cadence. None si rien n'y est analysé."""
-    parties = sorted((p for p in parties if p['disc'] == cadence and p['m']), key=lambda p: p['fin'])[-FENETRE[cadence]:]
+def bilan(parties, cadence, toutes=False):
+    """Tout ce que montrent « Mon bilan » et « Mes erreurs » dans une cadence, sur tes dernières parties analysées ou sur toutes. None si rien n'y est analysé."""
+    parties = sorted((p for p in parties if p['disc'] == cadence and p['m']), key=lambda p: p['fin'])[0 if toutes else -FENETRE[cadence]:]
     if not parties:
         return None
     k = 20 if len(parties) >= 40 else max(5, len(parties) // 2)
@@ -217,8 +221,10 @@ def _fautes(parties):
                              'n': p['moi']['c'] == 'b', 'x': x['x'], 'fam': FAMILLE[x['k']], 't': TITRES[x['k']], 'o': p['m'][k - 1]['u'] if k else None,
                              'no': k // 2 + 1, 'fin': p['fin'], 'adv': p['lui']['elo'], 'av': round(x['v'] + x['p']), 'ap': round(x['v'])})
     exemples.sort(key=lambda e: (e['fin'], e['k']), reverse=True)
+    vus = collections.Counter()
+    gardes = [e for e in exemples if not vus.update([e['fam']]) and vus[e['fam']] <= EXEMPLES]
     return {'phases': [[nom, round(100 * graves[a] / joues[a], 1) if joues[a] else 0] for nom, a in PHASES], 'familles': {f: familles[f] for f in FAMILLES},
-            'questions': [questions[i] for i in range(5)], 'nfautes': len(exemples), 'exemples': exemples, 'tcoup': mediane(temps), 'tfaute': mediane(temps_faute)}
+            'questions': [questions[i] for i in range(5)], 'nfautes': len(exemples), 'exemples': gardes, 'tcoup': mediane(temps), 'tfaute': mediane(temps_faute)}
 
 
 def _occasions(parties):

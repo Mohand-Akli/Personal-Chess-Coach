@@ -31,7 +31,7 @@ function constats(c, d, ici) {
     phrases.push(`<b>Tu as passé ${passe} en ${c} le ${jour(date)}.</b>${d.elo < passe ? ` Ton Elo est redescendu à ${d.elo} depuis, mais le palier reste acquis.` : ''}`);
   }
   if (ici) phrases.push('<b>C’est ton cap du moment.</b>');
-  if (d.gachees > 1) phrases.push(`Ta réserve est là : sur tes ${d.n} dernières parties analysées, tu en as perdu ${d.gachees} où tu avais plus de 80 % de chances de gagner.`);
+  if (d.gachees > 1) phrases.push(`Ta réserve est là : sur tes ${d.n} ${d.toutes ? '' : 'dernières '}parties analysées, tu en as perdu ${d.gachees} où tu avais plus de 80 % de chances de gagner.`);
   return phrases;
 }
 

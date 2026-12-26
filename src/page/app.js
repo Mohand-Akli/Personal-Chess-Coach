@@ -2,6 +2,7 @@
 import {$, CADENCES, NOMS, S, api, cap, heure, icone, pluriel, poser, quand, relire} from './commun.js';
 import {dessin} from './pieces.js';
 import * as accueil from './accueil.js';
+import * as analyses from './analyses.js';
 import * as bilan from './bilan.js';
 import * as erreurs from './erreurs.js';
 import * as ouverture from './ouverture.js';
@@ -13,7 +14,7 @@ import * as parties from './parties.js';
 document.head.append(Object.assign(document.createElement('link'), {
   rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Open+Sans:wght@400;600;700&display=swap'}));
 
-const VUES = {parties, partie, bilan, erreurs, palier, ouverture, reglages: {dessiner: accueil.reglages}};
+const VUES = {analyses, parties, partie, bilan, erreurs, palier, ouverture, reglages: {dessiner: accueil.reglages}};
 const ONGLETS = [['parties', 'Mes parties'], ['bilan', 'Mon bilan'], ['erreurs', 'Mes erreurs'], ['palier', 'Prochain palier'], ['ouverture', 'Mon ouverture']];
 const pret = () => S.etat?.disc && Object.keys(S.etat.disc).length > 0;
 
@@ -27,7 +28,7 @@ export function info(texte = '') {
 }
 
 // La cadence en surbrillance : celle de la vue, de la partie ouverte, ou du tri de la liste.
-const cadenceActive = () => ({parties: parties.liste.cadence, partie: S.partie?.disc, ouverture: null, reglages: null})[S.vue] ?? (['bilan', 'erreurs', 'palier'].includes(S.vue) ? S.cadence : null);
+const cadenceActive = () => ({parties: parties.liste.cadence, partie: S.partie?.disc, ouverture: null, reglages: null, analyses: null})[S.vue] ?? (['bilan', 'erreurs', 'palier'].includes(S.vue) ? S.cadence : null);
 
 // Le chemin vers le prochain palier, sur une rangée d'échiquier : le pion avance d'une case tous les 14 points environ, et devient Dame à 100.
 function piste(points) {
@@ -53,7 +54,7 @@ function entete() {
   poser($('#tuiles'), presentes.map(c => tuile(c, but, cadenceActive())).join(''));
   if (!montrer) return info(message);
   $('#onglets').innerHTML = ONGLETS.map(([v, nom]) =>
-    `<button type="button" role="tab" data-vue="${v}" aria-selected="${v === S.vue || v === 'parties' && S.vue === 'partie'}">${nom}</button>`).join('');
+    `<button type="button" role="tab" data-vue="${v}" aria-selected="${v === S.vue || v === 'parties' && S.vue === 'partie' || v === 'bilan' && S.vue === 'analyses'}">${nom}</button>`).join('');
   const onglets = $('#onglets'), actif = $('[aria-selected=true]', onglets);
   if (actif) onglets.scrollLeft = actif.offsetLeft - onglets.offsetLeft - 40;
   info(message);
@@ -72,7 +73,7 @@ function dessiner() {
 
 function aller(vue, {haut = true, tout = false} = {}) {
   S.vue = vue;
-  const suite = {partie: S.partie?.id, parties: parties.liste.cadence || 'toutes', reglages: 'joueur'}[vue] || S.cadence, adresse = `#${vue}-${suite}`;
+  const suite = {partie: S.partie?.id, parties: parties.liste.cadence || 'toutes', reglages: 'joueur', analyses: 'plus'}[vue] || S.cadence, adresse = `#${vue}-${suite}`;
   if (adresse !== location.hash) history.pushState(null, '', adresse);
   dessiner();
   const y = $('nav').offsetTop;
@@ -191,8 +192,8 @@ let arretees = false;     // tu as cliqué sur « Arrêter »
 
 function suivre() {
   parties.suivre({
-    avancee: () => info(),
-    changement: () => { if (S.vue === 'parties' || !S.etat.disc[S.cadence].n) dessiner(); else entete(); },
+    avancee: () => { info(); if (S.vue === 'analyses') analyses.avancee(); },
+    changement: () => { if (['parties', 'analyses'].includes(S.vue) || !S.etat.disc[S.cadence].n) dessiner(); else entete(); },
     fin: async erreur => {
       const id = attendue;
       attendue = null;
@@ -203,9 +204,10 @@ function suivre() {
         return erreur && info(erreur);
       }
       if (erreur) { dessiner(); return info(erreur); }
-      if (['parties', 'bilan', 'erreurs', 'palier'].includes(S.vue)) dessiner();
+      if (['parties', 'analyses', 'bilan', 'erreurs', 'palier'].includes(S.vue)) dessiner();
       if (arretees) return info('Analyses arrêtées. Les parties déjà prêtes sont gardées.');
-      info(S.tache.faites > 1 ? 'Tes analyses sont prêtes.' : S.tache.faites ? 'Ton analyse est prête dans « Mes parties ».' : '');
+      const ratees = S.tache.sautees ? ` ${pluriel(S.tache.sautees, 'partie illisible a été sautée', 'parties illisibles ont été sautées')}.` : '';
+      info(S.tache.faites > 1 ? `Tes analyses sont prêtes.${ratees}` : S.tache.faites ? 'Ton analyse est prête dans « Mes parties ».' : '');
     },
   }).catch(e => { S.tache = {file: [], faites: 0}; dessiner(); info(e.message); });
 }
@@ -234,13 +236,20 @@ async function clic(e) {
   if (b.id === 'arreter') { arretees = true; S.tache = await api('/api/arreter', {}); return; }
   if (b.id === 'relire') { if (S.etat.liste) return chercher('clic'); await api('/api/lire', {}); return attendreLecture(); }
   if (b.id === 'autre') { S.etat.pseudo = null; return dessiner(); }
+  if (b.id === 'reprendre') return demander({reprendre: true});
   if (b.id === 'retour') return revenirALaListe();
   if (q.lot !== undefined) return demander(q.lot ? {cadence: q.lot} : {});
   if (q.cadence) return changerDeCadence(q.cadence);
+  if (q.portee) {
+    await api('/api/portee', {toutes: q.portee === 'toutes'});
+    await relire();
+    dessiner();
+    return $(`[data-portee=${q.portee}]`)?.focus({preventScroll: true});
+  }
   if (q.vue) {
     if (q.vue === 'palier' && S.vue !== 'palier') S.cadence = cap().cadence || S.cadence;
     aller(q.vue);
-    return $(`#onglets [data-vue=${q.vue}]`).focus({preventScroll: true});
+    return $(`#onglets [data-vue=${q.vue}]`)?.focus({preventScroll: true});
   }
   if (q.partie) {
     const p = S.etat.liste.find(p => p.id === q.partie), refaire = p.vieille && S.vue === 'parties' && !S.tache.file.length;
@@ -249,6 +258,10 @@ async function clic(e) {
       await partie.ouvrir(q.partie, q.au === undefined ? null : +q.au);
       return aller('partie', {tout: true});
     } catch (erreur) { return info(erreur.message); }
+  }
+  if (S.vue === 'analyses') {
+    const demande = analyses.clic(b, q);
+    return demande && demander(demande);
   }
   VUES[S.vue]?.clic?.(b, q);
 }
@@ -259,7 +272,7 @@ function changerDeCadence(c) {
   if (['parties', 'partie'].includes(S.vue)) {
     Object.assign(parties.liste, {cadence: S.vue === 'parties' && parties.liste.cadence === c ? null : c, limite: 40});
     aller('parties', {haut: false});
-  } else aller(['ouverture', 'reglages'].includes(S.vue) ? 'bilan' : S.vue, {haut: false});
+  } else aller(['ouverture', 'reglages', 'analyses'].includes(S.vue) ? 'bilan' : S.vue, {haut: false});
   $(`#tuiles [data-cadence=${c}]`).focus({preventScroll: true});
 }
 
@@ -302,6 +315,7 @@ document.addEventListener('keydown', e => {
   e.preventDefault();
 });
 for (const geste of ['wheel', 'touchmove', 'input']) addEventListener(geste, () => { touchee = true; }, {passive: true});
+document.addEventListener('input', e => { if (e.target.id === 'nombre') analyses.saisir(e.target); });
 addEventListener('pointerdown', e => { if (e.target.closest('#echiquier')) touchee = true; });
 
 let retard;

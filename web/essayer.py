@@ -1,6 +1,6 @@
 """Essaie le coach dans un vrai navigateur, comme le ferait un nouvel utilisateur, sans contacter chess.com.
 
-    python3 web/essayer.py chrome        (ou edge, firefox, safari, iphone)
+    python3 web/essayer.py chrome        (ou edge, firefox, safari, iphone, android)
 
 Le site est servi comme le fait GitHub, à côté d'un chess.com de rechange. La page essai.html se sert du coach, et raconte ici ce qu'elle voit."""
 import argparse
@@ -29,9 +29,11 @@ TYPES = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript; charset=utf
 CHROMIUM = ['--headless=new', '--no-first-run', '--no-default-browser-check', '--user-data-dir={profil}']
 CHROME = r'C:\Program Files\Google\Chrome\Application\chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', 'google-chrome'
 IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1'
+ANDROID = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36'
 NAVIGATEURS = {
     'chrome': (CHROMIUM, *CHROME),
     'iphone': (CHROMIUM + ['--user-agent=' + IPHONE], *CHROME),      # Chrome s'y présente comme un iPhone : un vrai iPhone simulé étouffe les Mac de GitHub pendant dix minutes
+    'android': (CHROMIUM + ['--user-agent=' + ANDROID], *CHROME),
     'edge': (CHROMIUM, r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', 'microsoft-edge'),
     'firefox': (['--headless', '--no-remote', '--profile', '{profil}'], r'C:\Program Files\Mozilla Firefox\firefox.exe', '/Applications/Firefox.app/Contents/MacOS/firefox', 'firefox'),
     'safari': (['-a', 'Safari'], '/usr/bin/open'),
@@ -167,10 +169,8 @@ def main():
         ChessCom.client.ajouter(numero, int(time.time()) - numero * 40 * JOUR, **autre)      # une par mois, ou presque
     composants, essai = construire.composants(), [('chesscom.py', construire.CHESSCOM, servir(ChessCom)), ('navigateur.js', '}, 25000);', '}, 3000);')]      # l'essai est plus impatient
     nouveautes = [('index.html', '>Mon coach échecs</p>', '>Mon coach échecs, version 2</p>'), ('parties.js', "'Tes parties'", "'Tes parties, version 2'")]
-    telephone = '{allumer() {}, anciennes: () => localStorage.getItem("anciennes"), oublier: () => localStorage.removeItem("anciennes")}'
-    android = [('navigateur.js', 'const {Telephone} = window;', 'const Telephone = %s;' % telephone),
-               ('app.js', 'const r = await api(', 'const r = window.reponses?.shift() ?? await api(')]
-    Site.versions = [construire.fabriquer(composants, essai + suite) for suite in ([], nouveautes, android)]
+    reponses = [('app.js', 'const r = await api(', 'const r = window.reponses?.shift() ?? await api(')]
+    Site.versions = [construire.fabriquer(composants, essai + suite) for suite in ([], nouveautes, reponses)]
     profil = tempfile.mkdtemp()
     programme = ouvrir(options.navigateur, servir(Site) + '/essai.html', profil)
     try:

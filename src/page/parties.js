@@ -1,5 +1,5 @@
 // « Mes parties » : la liste. Un clic ouvre la partie, et la fait d'abord analyser si besoin.
-import {$, RESULTATS, S, api, badge, boutonAnalyses, icone, jour, nombre, patience, pluriel, poser, propre, quand, relire} from './commun.js';
+import {$, RESULTATS, S, api, badge, boutonAnalyses, combien, icone, jour, nombre, patience, pluriel, poser, propre, quand, relire, reprise} from './commun.js';
 
 const L = {cadence: null, resultat: 'tout', limite: 40};
 const FILTRES = [['tout', 'Toutes'], ['V', 'Victoires'], ['D', 'Défaites'], ['N', 'Nulles']];
@@ -30,14 +30,15 @@ export function dessiner() {
   const analysees = liste.filter(p => p.t != null).length, titre = L.cadence ? `Tes parties ${L.cadence === 'rapide' ? 'rapides' : 'de ' + L.cadence}` : 'Tes parties';
   const debut = analysees < 10 && Object.values(disc).some(d => d.a_analyser) ? `<div class="boite"><h2>Pour commencer</h2>
     <p>Fais analyser tes 20 dernières parties : tes erreurs, tes conseils et ton ouverture apparaîtront au fur et à mesure. ${patience()}</p>
-    <div>${boutonAnalyses('', 'mes 20 dernières parties')}</div></div>` : '';
+    <div>${boutonAnalyses('', 'mes 20 dernières parties')} ${combien()}</div></div>` : '';
   poser($('#vue'), `<div class="wrap">
     <div class="bx"><h1>${icone(L.cadence)}${titre}</h1>
-      <p>Clique sur une partie pour l’ouvrir. La première fois, Stockfish l’analyse : compte une vingtaine de secondes, ou un peu plus sur un appareil ancien.</p>
+      <p>Clique sur une partie pour l’ouvrir. La première fois, Stockfish l’analyse : compte une vingtaine de secondes, ou un peu plus sur un appareil ancien.
+        ${debut ? '' : '<button type="button" class="b2 mini" data-vue="analyses">En analyser beaucoup d’un coup</button>'}</p>
       <div class="seg" role="group" aria-label="Filtrer">${FILTRES.map(([k, nom]) =>
         `<button type="button" data-resultat="${k}" aria-pressed="${L.resultat === k}">${nom}</button>`).join('')}${
         L.cadence ? `<button type="button" data-cadence="${L.cadence}">Voir les trois cadences</button>` : ''}</div></div>
-    ${debut}
+    ${reprise() || debut}
     <div class="ls">${choisies.slice(0, L.limite).map(ligne).join('') || '<p class="lp">Aucune partie de ce type.</p>'}</div>
     ${choisies.length > L.limite ? '<div><button type="button" class="b2" id="plus">Afficher plus de parties</button></div>' : ''}</div>`);
 }
@@ -88,6 +89,7 @@ export async function suivre({avancee, changement, fin}) {
 export const texteAvancement = () => {
   const {file, fait, total, faites} = S.tache;
   if (!file.length) return '';
+  if (S.tache.coupure) return 'chess.com ne répond pas. Les analyses reprendront toutes seules.';
   const part = Math.round(100 * (fait || 0) / (total || 100));
-  return file.length === 1 && !faites ? `Stockfish analyse ta partie : ${part} %.` : `Stockfish analyse tes parties : ${pluriel(faites, 'prête')} sur ${faites + file.length}.`;
+  return file.length === 1 && !faites ? `Stockfish analyse ta partie : ${part} %.` : `Stockfish analyse tes parties : ${pluriel(faites, 'prête')} sur ${faites + (S.tache.sautees || 0) + file.length}.`;
 };

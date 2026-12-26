@@ -22,6 +22,7 @@ jobs:
           - {browser: chrome, os: windows-latest}
           - {browser: edge, os: windows-latest}
           - {browser: iphone, os: windows-latest}      # Chrome posing as an iPhone, where the app shows how to install it
+          - {browser: android, os: ubuntu-latest}      # the same, as an Android phone
           - {browser: firefox, os: ubuntu-latest}
     steps: &steps
       - uses: actions/checkout@v7

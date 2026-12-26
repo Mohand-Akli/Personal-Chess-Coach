@@ -1,5 +1,5 @@
 // « Mes erreurs » : tes fautes graves rangées par type, et chaque position à rejouer, jusqu'à ce que tu trouves le bon coup.
-import {$, ETIQUETTES, S, api, icone, interroger, jour, pluriel, poser, proposerAnalyses} from './commun.js';
+import {$, ETIQUETTES, S, api, choixPortee, icone, interroger, jour, pluriel, poser, proposerAnalyses} from './commun.js';
 import {VERT, afficher, annoter, annuler, lire, nommer, permettre, rejouer} from './echiquier.js';
 import {animer, saluer} from './animation.js';
 
@@ -30,7 +30,7 @@ export const toutes = () => { famille = 'tout'; };
 
 export function dessiner() {
   const c = S.cadence, d = S.etat.disc[c], t = S.etat.conseils[c] || {};
-  const titre = `<div class="bx"><h1>${icone(c)}${t.errTitre || `Tes fautes graves en ${c}`}</h1>${(t.errTexte || []).map(p => `<p>${p}</p>`).join('')}</div>`;
+  const titre = `<div class="bx"><h1>${icone(c)}${t.errTitre || `Tes fautes graves en ${c}`}</h1>${(t.errTexte || []).map(p => `<p>${p}</p>`).join('')}${choixPortee(d)}</div>`;
   if (!d.n) return poser($('#vue'), `<div class="wrap">${titre}${
     proposerAnalyses(c, d) || '<p class="mut">Aucune partie à analyser ici.</p>'}</div>`);
   const maximum = Math.max(1, ...Object.values(d.familles));
@@ -38,7 +38,7 @@ export function dessiner() {
   poser($('#vue'), `<div class="wrap">${titre}${proposerAnalyses(c, d)}<div class="er">
     <div class="bx"><div class="fa">${triees.map(([k, n]) => `<button type="button" data-famille="${k}" aria-pressed="${famille === k}">
         <b>${FAMILLES[k][0]}</b><span class="num">${n}</span><i style="width:${100 * n / maximum}%"></i><span class="r">${t.familles?.[k]?.texte || FAMILLES[k][1]}</span></button>`).join('')}</div>
-      <p class="sm mut">${pluriel(d.nfautes, 'faute grave', 'fautes graves')} sur ${d.n > 1 ? `tes ${d.n} dernières parties analysées` : 'une partie analysée'} : un coup qui te coûte au moins 20 points de chances de gagner.
+      <p class="sm mut">${pluriel(d.nfautes, 'faute grave', 'fautes graves')} sur ${d.n > 1 ? `tes ${d.n} ${d.toutes ? '' : 'dernières '}parties analysées` : 'une partie analysée'} : un coup qui te coûte au moins 20 points de chances de gagner.
         ${famille === 'tout' ? 'Choisis un type pour voir ses exemples.' : '<button type="button" class="b2 mini" data-famille="tout">Voir tous les types</button>'}</p></div>
     <div class="bx" id="exemple"></div></div></div>`);
   rang = 0;
