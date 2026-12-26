@@ -26,6 +26,10 @@ This application turns your chess.com games into a personal chess coach that run
 
 ![Review of a game, with a label on every move and an arrow for the best move](docs/game-review.png)
 
+<p align="center">
+<img src="docs/opera-game.png" alt="The end of the Opera Game, animated: a brilliant queen sacrifice, then checkmate" width="400" />
+</p>
+
 ## Table of Contents
 - [Prerequisites](#prerequisites)
 - [Key Features](#key-features)
@@ -50,6 +54,7 @@ Nothing else to install: Stockfish, the free chess engine, is inside the app.
 - **Game Import:** Read every bullet, blitz and rapid game of a player from the public chess.com API. After that, come back to the page when a game ends: it appears by itself, most of the time within seconds (`chesscom.py`, `guet.py`).
 - **Game Review:** Evaluate each position with Stockfish and give each move one of the 12 chess.com labels, from *Brilliant* to *Blunder*, with an evaluation graph, an accuracy score and the best move as an arrow (`analyse.py`, `moteur.py`).
 - **Playable Board:** Move the pieces in a reviewed game to see what another move would have given. Play on for both sides: Stockfish labels each move you try and shows the best reply (`variante.py`).
+- **Arcade Animations:** Watch each move glide with a trail of light and captures burst. Brilliant moves, excellent moves and checkmates get a bubble, in the spirit of the chess.com style of the same name. Nothing moves if your device asks for less motion (`animation.js`).
 - **Brilliant Moves:** Recognize a real sacrifice, even when the piece can only be taken later or the opponent does better to leave it (`analyse.py`).
 - **Plain-Language Explanations:** Say why a move is a mistake, what the opponent could answer and which question would have avoided it (`explications.py`).
 - **Three Separate Reports:** Follow your rating, win rate, accuracy, clock and serious mistakes in bullet, blitz and rapid, never mixed together (`stats.py`).

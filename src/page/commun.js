@@ -75,8 +75,11 @@ export const ETIQUETTES = {
     dessin: '<path stroke="#fff" stroke-width="4.200" d="M6.700 6.700l10.600 10.600M17.300 6.700L6.700 17.300"/>'},
   gaffe: {nom: 'Gaffe', dit: 'est une gaffe', couleur: '#fa412d', dessin: question(7.7) + question(16.1)},
   force: {nom: 'Forcé', dit: 'est un coup forcé', couleur: '#96a88c', dessin: '<path d="M4.600 9.800h7.600V5.900l7.400 6.100-7.400 6.100v-3.900H4.600z"/>'},
+  mat: {nom: 'Échec et mat', couleur: '#e02f3b',      // sur le roi, couché
+    dessin: `<path transform="rotate(-90 12 12)" d="M10.800 2.800h2.400v1.900h1.900v2.200h-1.900v1.900h-2.400V6.900H8.900V4.700h1.900zM12 11.300c1.500-2.700 7.300-2.500 7.100 1.500-.1 2.100-1.800 3.200-2.600 4.300h-9
+      c-.8-1.100-2.500-2.200-2.600-4.300-.2-4 5.600-4.200 7.100-1.500zM7.300 18.300h9.400v2.700H7.300z"/>`},
 };
-export const COMPTEES = Object.keys(ETIQUETTES).filter(e => e !== 'force');      // comme sur chess.com, un coup forcé n'entre pas dans les tableaux
+export const COMPTEES = Object.keys(ETIQUETTES).filter(e => !['force', 'mat'].includes(e));      // comme sur chess.com, un coup forcé n'entre pas dans les tableaux
 export const FAUTES = ['imprecision', 'erreur', 'manque', 'gaffe'];
 
 export function badge(etiquette) {

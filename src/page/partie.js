@@ -1,6 +1,7 @@
 // Une partie analysée : l'échiquier, l'explication de chaque coup, le graphique et le tableau, comme sur chess.com.
 import {$, $$, COMPTEES, ETIQUETTES, FAUTES, RESULTATS, S, api, badge, icone, nombre, pendule, poser, propre, quand} from './commun.js';
-import {DEPART, VERT, afficher, annoter, annuler, jouer, lire, permettre} from './echiquier.js';
+import {VERT, afficher, annoter, annuler, nommer, permettre, rejouer} from './echiquier.js';
+import {animer, saluer} from './animation.js';
 
 const QUESTIONS = ['', 'Que vient d’attaquer son dernier coup ?', 'Est-ce que j’ai un échec ou une prise ?',
   'Qui peut prendre ma pièce, et que protégeait-elle ?', 'Quel échec ou quelle prise aura-t-il après mon coup ?'];
@@ -11,17 +12,17 @@ const PION = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentCol
 let demi = 0;            // nombre de demi-coups joués sur l'échiquier
 let montre = 'coup';     // ce que montre l'échiquier : le coup joué, la réponse (« reponse ») ou le meilleur coup (« meilleur »)
 let essai = null;        // les coups que tu essaies : {k : le nombre de coups de la partie avant eux, coups (UCI), noms (en français), n : combien sont sur l'échiquier}
+let affichee = null;     // tous les coups qui mènent à la position dessinée : d'elle à la suivante, on sait quoi animer
 let reduit = false;      // tableau replié, comme sur chess.com
 
 const mien = k => (k % 2 === 0) === (S.partie.moi.c === 'w');
 const numero = k => Math.floor(k / 2) + 1 + (k % 2 ? '...' : '.');
-const position = n => S.partie.m.slice(0, n).reduce((p, x) => jouer(p, x.u), lire(DEPART));
 
 export async function ouvrir(id, k) {
   S.partie = await api('/api/partie/' + id);
   demi = k != null ? k + 1 : S.partie.dec != null ? S.partie.dec + 1 : S.partie.m.length;
   montre = 'coup';
-  essai = null;
+  essai = affichee = null;
   demande++;
   reponses.clear();
 }
@@ -137,11 +138,11 @@ export function graphique() {
 }
 
 /* ---- un coup ---- */
-function aller(n) {
+function aller(n, glissee) {
   demi = n;
   montre = 'coup';
   essai = null;
-  montrerCoup();
+  montrerCoup(glissee);
 }
 
 // La position affichée : les k premiers coups de la partie, puis ces coups-là.
@@ -153,10 +154,14 @@ function ici() {
   return {k: demi, coups: []};
 }
 
-export function montrerCoup() {
-  const g = S.partie, k = demi - 1, m = g.m[k], lieu = ici(), noirs = g.moi.c === 'b';
-  afficher($('#echiquier'), {p: lieu.coups.reduce((p, uci) => jouer(p, uci), position(lieu.k)), coup: lieu.coups[lieu.coups.length - 1] ?? g.m[lieu.k - 1]?.u,
-    retourne: noirs, texte: essai ? 'Une position que tu essaies' : m ? `Position après ${numero(k)}${m.s}` : 'Position de départ', ...notes()});
+const depuisLeDebut = ({k, coups}) => [...S.partie.m.slice(0, k).map(m => m.u), ...coups];
+
+// « glissee » : tu viens de poser la pièce toi-même.
+export function montrerCoup(glissee) {
+  const g = S.partie, k = demi - 1, m = g.m[k], noirs = g.moi.c === 'b', hier = affichee, coups = affichee = depuisLeDebut(ici()), signes = notes();
+  afficher($('#echiquier'), {p: rejouer(coups), coup: coups[coups.length - 1], retourne: noirs,
+    texte: essai ? 'Une position que tu essaies' : m ? `Position après ${numero(k)}${m.s}` : 'Position de départ', ...signes});
+  animer($('#echiquier'), noirs, {hier, coups, glissee, ...signes});
 
   const reste = moi => {
     for (let i = essai ? essai.k - 1 : k; i >= 0; i--) if (mien(i) === moi) return g.m[i].h;
@@ -179,13 +184,20 @@ export function montrerCoup() {
   for (const p of ['plus', 'fin']) $(`[data-aller=${p}]`).disabled = essai ? essai.n === essai.coups.length : demi === g.m.length;
 }
 
-// L'étiquette et les flèches de la position affichée.
+// L'étiquette et les flèches de la position affichée, et la case du roi s'il est mat.
 function notes() {
-  const m = S.partie.m[demi - 1], r = essai && reponses.get(cle(ici())), etiquette = x => x?.c && [x.u.slice(2, 4), x.c];
-  if (essai) return {badge: etiquette(essai.n ? r?.m[essai.n - 1] : S.partie.m[essai.k - 1]), fleches: r?.mieux ? [[r.mieux.u, VERT]] : []};
-  if (m?.b && montre === 'meilleur') return {badge: [m.b.slice(2, 4), 'meilleur']};
-  if (!m || m.r && montre === 'reponse') return {};
-  return {badge: etiquette(m), fleches: [m.b ? [m.b, VERT] : [m.u, VERT, true]]};
+  const m = S.partie.m[demi - 1], r = essai && reponses.get(cle(ici())), x = essai ? essai.n ? r?.m[essai.n - 1] : S.partie.m[essai.k - 1] : m;
+  const badge = x?.c && [x.u.slice(2, 4), x.c], mat = nom => nom?.endsWith('#') && roi();
+  if (essai) return {badge, mat: mat(x?.s), fleches: r?.mieux ? [[r.mieux.u, VERT]] : []};
+  if (m?.b && montre === 'meilleur') return {badge: [m.b.slice(2, 4), 'meilleur'], mat: mat(m.bs)};
+  if (m?.r && montre === 'reponse') return {mat: mat(m.rs)};
+  return m ? {badge, mat: mat(m.s), fleches: [m.b ? [m.b, VERT] : [m.u, VERT, true]]} : {};
+}
+
+// La case du roi de celui qui doit jouer.
+function roi() {
+  const coups = depuisLeDebut(ici());
+  return nommer(rejouer(coups).indexOf(coups.length % 2 ? 'k' : 'K'));
 }
 
 // La barre à gauche de l'échiquier : la part des Blancs, et l'évaluation du côté de celui qui mène.
@@ -233,7 +245,7 @@ async function demander() {
   const celle = ++demande, lieu = cle(ici()), evaluer = !!essai;
   let r = reponses.get(lieu);
   jouable = false;
-  notees = JSON.stringify(notes());
+  notees = notes();
   if (r) recevoir(r);
   while (!r || evaluer && !r.fini) {
     try {
@@ -256,9 +268,11 @@ function recevoir(r) {
   jouable = true;
   if (!essai) return;
   montrerEssai(r);
-  const nouvelles = notes();
-  if (notees === (notees = JSON.stringify(nouvelles))) return;
-  annoter(noeud, retourne, nouvelles);
+  const deja = notees;
+  notees = notes();
+  if (JSON.stringify(notees) === JSON.stringify(deja)) return;
+  annoter(noeud, retourne, notees);
+  saluer(noeud, retourne, notees, deja);
 }
 
 // Le panneau d'un essai. Ses boutons ne bougent pas, ni quand la ligne s'allonge, ni quand Stockfish précise sa réponse : on peut cliquer vite.
@@ -283,15 +297,15 @@ function montrerEssai(r) {
 }
 
 // Joue un coup dans la position affichée. Tant que tes coups sont ceux de la partie, tu restes dans la partie.
-function essayer(uci) {
+function essayer(uci, glissee) {
   const lieu = ici(), coups = [...lieu.coups, uci];
   let suivis = 0;
   while (suivis < coups.length && S.partie.m[lieu.k + suivis]?.u === coups[suivis]) suivis++;
   const k = lieu.k + suivis, siens = coups.slice(suivis);
-  if (!siens.length) return aller(k);
+  if (!siens.length) return aller(k, glissee);
   if (essai?.k === k && siens.every((c, i) => c === essai.coups[i])) essai.n = siens.length;      // tu refais un coup défait : la suite est encore là
   else essai = {k, coups: siens, noms: [], n: siens.length};
-  montrerCoup();
+  montrerCoup(glissee);
 }
 
 export function echapper() {

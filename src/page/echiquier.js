@@ -7,7 +7,8 @@ export const DEPART = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
 export const VERT = '#81b64c';      // la flèche du meilleur coup
 
 export const lire = fen => fen.split(' ')[0].split('/').map(rangee => rangee.replace(/\d/g, n => '.'.repeat(+n))).join('').split('');
-const indice = nom => (8 - +nom[1]) * 8 + COLONNES.indexOf(nom[0]);
+export const indice = nom => (8 - +nom[1]) * 8 + COLONNES.indexOf(nom[0]);
+export const nommer = i => COLONNES[i % 8] + (8 - (i >> 3));      // l'inverse
 
 // La position après un coup UCI : prise en passant, promotion et roque compris.
 export function jouer(position, uci) {
@@ -23,8 +24,10 @@ export function jouer(position, uci) {
   return p;
 }
 
+export const rejouer = coups => coups.reduce((p, uci) => jouer(p, uci), lire(DEPART));      // depuis le début de la partie
+
 /* Dessine l'échiquier dans un noeud. Options :
-   p : position, retourne : les Noirs en bas, coup : cases à encadrer (UCI), badge : [case, étiquette],
+   p : position, retourne : les Noirs en bas, coup : cases à encadrer (UCI), badge : [case, étiquette], mat : la case du roi mat,
    fleches : [[coup UCI, couleur, plus courte ?]], texte : description pour les lecteurs d'écran */
 export function afficher(noeud, {p, retourne, coup, texte = '', ...notes}) {
   let html = '';
@@ -45,18 +48,20 @@ export function afficher(noeud, {p, retourne, coup, texte = '', ...notes}) {
 }
 
 // Change l'étiquette et les flèches sans toucher aux pièces : Stockfish peut répondre pendant que tu en tiens une.
-export function annoter(noeud, retourne, {badge: pastille, fleches = []}) {
+export function annoter(noeud, retourne, {badge: pastille, mat, fleches = []}) {
   $$('.bg, .ar', noeud).forEach(n => n.remove());
-  if (pastille) cellule(noeud, retourne, pastille[0]).insertAdjacentHTML('beforeend', badge(pastille[1]));
+  const poser = (nom, etiquette) => cellule(noeud, retourne, nom).insertAdjacentHTML('beforeend', badge(etiquette));
+  if (pastille) poser(...pastille);
+  if (mat) poser(mat, 'mat');
   if (fleches.length) noeud.insertAdjacentHTML('beforeend', `<svg class="ar" viewBox="0 0 8 8" aria-hidden="true">${fleches.map(f => fleche(retourne, ...f)).join('')}</svg>`);
 }
 
 // La colonne et la rangée où une case se dessine, depuis le coin en haut à gauche.
-const place = (retourne, nom) => {
+export const place = (retourne, nom) => {
   const x = COLONNES.indexOf(nom[0]), y = 8 - nom[1];
   return retourne ? [7 - x, 7 - y] : [x, y];
 };
-const cellule = (noeud, retourne, nom) => {
+export const cellule = (noeud, retourne, nom) => {
   const [x, y] = place(retourne, nom);
   return noeud.children[8 * y + x];
 };

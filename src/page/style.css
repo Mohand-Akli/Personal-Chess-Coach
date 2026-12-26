@@ -170,11 +170,11 @@ nav { position: sticky; top: 0; z-index: 6; border-block: 1px solid var(--trait)
 .bd > div { position: relative; aspect-ratio: 1; }
 .bd .l { background: var(--clair); color: var(--fonce); }
 .bd .d { background: var(--fonce); color: var(--clair); }
-.bd u, .bd b { position: absolute; z-index: 1; font: 700 clamp(9px, 1.2vw, 14px)/1 Arial, sans-serif; text-decoration: none; }
+.bd u, .bd b { position: absolute; z-index: 2; font: 700 clamp(9px, 1.2vw, 14px)/1 Arial, sans-serif; text-decoration: none; }
 .bd u { top: 6%; left: 6%; }
 .bd b { right: 6%; bottom: 5%; }
 .bd .on::before { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 clamp(2px, .35vw, 4px) var(--cyan); }
-.bd .pc { position: absolute; inset: 0; }
+.bd .pc { position: absolute; inset: 0; z-index: 1; }
 .bd .ar { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; pointer-events: none; }
 .bd .bg { position: absolute; top: 2%; right: 2%; z-index: 4; width: 40%; height: 40%; }
 
@@ -191,6 +191,19 @@ nav { position: sticky; top: 0; z-index: 6; border-block: 1px solid var(--trait)
 .bd > .pm.bas { top: auto; bottom: 0; flex-direction: column-reverse; }
 .pm button { position: relative; padding: 0; aspect-ratio: 1; background: none; }
 .pm button:hover { background: rgba(56, 219, 255, .42); }
+
+/* L'animation « Arcade » (animation.js). Un effet occupe une case, et ne se voit que pendant qu'il joue : les uns sous les pièces, les autres au-dessus. */
+.bd > i { position: absolute; width: 12.5%; height: 12.5%; opacity: 0; pointer-events: none; font-style: normal; }
+.bd > .clair { --lueur: 56, 214, 245; }
+.bd > .sombre { --lueur: 255, 104, 102; }
+.cadre { background: rgba(var(--lueur), .3); box-shadow: inset 0 0 0 clamp(3px, .5vw, 5px) rgb(var(--lueur)); }
+.trainee { margin-left: 6.25%; background: linear-gradient(90deg, transparent, rgba(var(--lueur), .8)) center / 100% 45% no-repeat; transform-origin: 0 50%; }
+.eclat { overflow: hidden; }
+.eclat i { position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(closest-side, #ff6a35 0 16%, #ff3a02 24% 38%, #ff5a26 44% 48%, #ff3a02 56% 72%, #ff5a26 78% 82%, #ff3a02 90%); }
+.bd > .grand, .bd > .bulle { z-index: 5; }
+.grand svg { display: block; width: 74%; margin: 13%; }
+.bd > .bulle { width: auto; height: auto; padding: .4em .8em; border-radius: 9em; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); font: 800 clamp(11px, 1.5vw, 15px)/1 var(--titres); white-space: nowrap; }
 
 /* Les pièces : silhouette (m), croix du roi (x), traits (t), détails pleins (f), bords épais (mw, mb). */
 .pc { display: block; width: 100%; height: 100%; }
