@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="nom">Coach échecs</string>
-    <string name="absente">Le coach a besoin d’Internet pour sa première ouverture. Ensuite, il s’ouvre même sans connexion.</string>
-    <string name="reessayer">Réessayer</string>
-    <string name="page_ancienne">L’outil d’Android qui affiche la page est trop ancien (version %1$s). Mets-le à jour dans le Play Store, puis rouvre l’application.</string>
-    <string name="mettre_a_jour">Ouvrir le Play Store</string>
-</resources>
