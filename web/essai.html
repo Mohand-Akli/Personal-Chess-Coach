@@ -262,6 +262,8 @@ async function essayer() {
     await envoyer('/ordre', {partie: true});
     await f.recharger();
     await f.jusqua(() => f.parties() === 5);
+    await consulter();
+    await jusqua(async () => JSON.parse(new TextDecoder().decode((await resultat(fichiers('readonly').get('/donnees/joueurs/joueur/historique.json'))).contents)).length === 5);      // enregistrée : la suite s'ouvre sans chess.com
   });
   await etape('Le coach s’ouvre sans connexion', async () => {
     await envoyer('/ordre', {panne: true});
