@@ -171,6 +171,14 @@ async function essayer() {
     await f.jusqua(() => f.dit('#coups').includes('Td8#'));
     if (wakeLock && ecran.join() !== 'screen,fini,screen,fini') throw Error(`la page a demandé : « ${ecran} »`);
   });
+  await etape('Un coup joué sur l’échiquier est évalué', async () => {
+    f.$('[data-aller=debut]').click();
+    await f.jusqua(() => f.$('#echiquier .pr'));
+    const echiquier = f.$('#echiquier'), cadre = echiquier.getBoundingClientRect();
+    for (const rangee of [6, 4]) echiquier.dispatchEvent(new MouseEvent('click', {bubbles: true, clientX: cadre.left + cadre.width * 3.5 / 8, clientY: cadre.top + cadre.height * (rangee + .5) / 8}));
+    await f.jusqua(() => f.$('.coup .bg') && /\d/.test(f.dit('.coup .ev')) && !f.dit('#mieux').endsWith('…'));
+    if (!f.dit('#explication').startsWith('1.d4 est ')) throw Error(`la page dit : « ${f.dit('#explication')} »`);      // la partie, elle, commence par 1.e4
+  });
   await etape('Tout est encore là après un rechargement', async () => {
     base = await resultat(indexedDB.open('/donnees'));
     for (let i = 0; i < 100 && !await resultat(fichiers('readonly').count('/donnees/joueurs/joueur/parties/1.json')); i++) await attendre(50);      // enregistrer prend un instant

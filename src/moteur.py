@@ -1,4 +1,5 @@
 """Trouve Stockfish sur l'appareil et dialogue avec lui (protocole UCI)."""
+import collections
 import contextlib
 import functools
 import os
@@ -12,6 +13,7 @@ import threading
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOSSIER = os.path.join(RACINE, 'moteur')      # on peut y déposer Stockfish, sans l'installer
 PAUSE = (), None      # une étape sans rien à évaluer : elle laisse seulement le coach répondre à la page (voir mener)
+Veille = collections.namedtuple('Veille', 'demande signal delai')      # une étape qui s'interrompt au premier signal (voir veiller)
 HABITUELS = ('/opt/homebrew/bin/stockfish', '/usr/local/bin/stockfish', '/usr/games/stockfish', '/usr/bin/stockfish', '/snap/bin/stockfish')
 
 
@@ -162,20 +164,45 @@ class Equipe:
         with ThreadPoolExecutor(self.nombre) as ouvriers:
             return list(ouvriers.map(une, demandes))
 
+    def interrompre(self):
+        for m in self.moteurs:
+            m.dire('stop')
 
-def mener(travail, chemin):
+
+def veiller(equipe, demande, signal, delai):
+    """Évalue une position, mais rend None dès que « signal » est donné. Sans demande : attend ce signal, au plus « delai » secondes."""
+    if not demande:
+        signal.wait(delai)
+        return None
+    from concurrent.futures import ThreadPoolExecutor, wait
+    with ThreadPoolExecutor(1) as ouvrier:
+        recherche = ouvrier.submit(equipe.evaluer, *demande)
+        recherche.add_done_callback(lambda _: signal.set())
+        signal.wait()
+        finie = recherche.done()
+        while not recherche.done():      # un « stop » qui arrive avant le début de la recherche se perd
+            equipe.interrompre()
+            wait([recherche], .05)
+        return recherche.result() if finie else None
+
+
+def mener(travail, chemin, nombre=None):
     """Mène un long travail jusqu'à son résultat. À chaque étape, il donne des positions à évaluer (coups, nœuds, variantes) et de quoi suivre leur
     avancement, puis reçoit leurs évaluations, ou l'erreur qui les a empêchées. Dans un navigateur, web.py mène les mêmes travaux à sa façon."""
     with contextlib.ExitStack() as fermeture:
         equipe, suite = None, functools.partial(next, travail)
         while True:
             try:
-                demandes, apres_chacune = suite()
+                etape = suite()
             except StopIteration as fin:
                 return fin.value
             try:
-                if demandes and not equipe:
-                    equipe = fermeture.enter_context(Equipe(chemin, combien()))
-                suite = functools.partial(travail.send, equipe.evaluer_tout(demandes, apres_chacune) if demandes else [])
+                if etape[0] and not equipe:
+                    equipe = fermeture.enter_context(Equipe(chemin, nombre or combien()))
+                if isinstance(etape, Veille):
+                    reponse = veiller(equipe, *etape)
+                else:
+                    reponse = equipe.evaluer_tout(*etape) if etape[0] else []
+                suite = functools.partial(travail.send, reponse)
             except Exception as e:
                 suite = functools.partial(travail.throw, e)

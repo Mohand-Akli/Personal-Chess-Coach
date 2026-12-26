@@ -34,6 +34,11 @@ class Stockfish {
     for (const {echec} of this.attentes.splice(0)) echec(Error('Stockfish ne répond pas'));
   }
 
+  // Finit tout de suite la recherche en cours.
+  interrompre() {
+    this.fil.postMessage('stop');
+  }
+
   fermer() {
     clearTimeout(this.delai);
     this.fil.terminate();

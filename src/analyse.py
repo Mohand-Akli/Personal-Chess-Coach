@@ -90,28 +90,30 @@ def analyser(partie, pseudo, livre, progres=lambda fait, total: None, noeuds=(60
     pendules, coups = {True: base, False: base}, []
     for k, (san, uci, pendule) in enumerate(joues):
         blancs = k % 2 == 0
-        suites = avant.get(k, rapide[k])
-        e0, e1 = suites[0], apres.get(k + 1, rapide[k + 1])[0]
-        second = suites[1] if len(suites) > 1 else None
         duree = None
         if pendule is not None and base:
             duree = round(max(0, pendules[blancs] - pendule + ajout), 1)
             pendules[blancs] = pendule
-        w0, w1 = chances(e0), 100 - chances(e1)
-        coups.append({
-            'no': k // 2 + 1, 'blancs': blancs, 'moi': blancs == (moi == 'white'), 'san': san, 'uci': uci, 'fen': positions[k].fen(),
-            'pendule': pendule, 'duree': duree,
-            'avant': {'t': e0['t'], 'v': e0['v']}, 'apres': {'t': e1['t'], 'v': e1['v']},      # évaluations, pour le camp au trait
-            'chances0': round(w0, 1), 'chances1': round(w1, 1), 'perte': round(max(0, w0 - w1), 1),
-            'meilleur': (en_san(positions[k], e0['pv'], 1) or [None])[0], 'meilleur_uci': (e0['pv'] or [None])[0], 'suite': en_san(positions[k], e0['pv']),
-            'reponse': en_san(positions[k + 1], e1['pv']), 'reponse_uci': e1['pv'][:8],
-            'second': {'t': second['t'], 'v': second['v']} if second else None, 'second_san': (en_san(positions[k], second['pv'], 1) or [None])[0] if second else None})
+        coups.append(dict(decrire(k, blancs == (moi == 'white'), san, uci, positions[k], avant.get(k, rapide[k]), positions[k + 1], apres.get(k + 1, rapide[k + 1])),
+                          pendule=pendule, duree=duree))
     d = {'url': partie['url'], 'fin': partie['end_time'], 'controle': partie['time_control'], 'genre': partie['time_class'], 'classee': partie['rated'],
          'moi': moi, 'elo': partie[moi]['rating'], 'elo_lui': partie[lui]['rating'], 'lui': partie[lui]['username'],
          'resultat': partie[moi]['result'], 'resultat_lui': partie[lui]['result'], 'ouverture': partie.get('eco', '').split('/')[-1], 'coups': coups}
     etiqueter(d, livre)
     progres(avance['total'], avance['total'])
     return d
+
+
+def decrire(k, mien, san, uci, p, suites, n, reponses):
+    """Le demi-coup numéro k : p est la position où il est joué, n celle d'après, « suites » et « reponses » ce que Stockfish dit des deux."""
+    e0, e1, second = suites[0], reponses[0], suites[1] if len(suites) > 1 else None
+    w0, w1 = chances(e0), 100 - chances(e1)
+    return {'no': k // 2 + 1, 'blancs': k % 2 == 0, 'moi': mien, 'san': san, 'uci': uci, 'fen': p.fen(), 'pendule': None, 'duree': None,
+            'avant': {'t': e0['t'], 'v': e0['v']}, 'apres': {'t': e1['t'], 'v': e1['v']},      # évaluations, pour le camp au trait
+            'chances0': round(w0, 1), 'chances1': round(w1, 1), 'perte': round(max(0, w0 - w1), 1),
+            'meilleur': (en_san(p, e0['pv'], 1) or [None])[0], 'meilleur_uci': (e0['pv'] or [None])[0], 'suite': en_san(p, e0['pv']),
+            'reponse': en_san(n, e1['pv']), 'reponse_uci': e1['pv'][:8],
+            'second': {'t': second['t'], 'v': second['v']} if second else None, 'second_san': (en_san(p, second['pv'], 1) or [None])[0] if second else None}
 
 
 def en_san(p, ucis, n=8):
@@ -337,6 +339,22 @@ def note(x):
     return ('%+.1f' % valeur).replace('.', ',') if abs(valeur) >= .05 else '0,0'
 
 
+def ligne(d, k):
+    """Un coup, tel que la page l'affiche : ses champs sont décrits dans « fiche »."""
+    x, e = d['coups'][k], explications.expliquer(d, k)
+    c = {'u': x['uci'], 's': fr(x['san']), 'c': x['etiquette'], 'v': round(vue_joueur(d)[k], 1), 'e': note(x), 'p': x['perte'],
+         'h': x['pendule'], 't': x['duree'], 'x': e['texte'], 'a': phase(x)[0]}
+    if 'type' in e:
+        c['k'], c['q'] = e['type'], explications.QUESTION[e['type']]
+    if x['meilleur_uci'] and x['meilleur_uci'] != x['uci'] and x['etiquette'] != 'meilleur':
+        c['b'], c['bs'] = x['meilleur_uci'], fr(x['meilleur'])
+    if x['reponse_uci'] and x['perte'] >= 5:
+        c['r'], c['rs'] = x['reponse_uci'][0], fr(x['reponse'][0])
+    if x['perte'] >= FAUTE_GRAVE:
+        c['f'] = x['fen']
+    return c
+
+
 def fiche(d, pseudo, compte=True, lecture=None, officiel=None):
     """La partie analysée, sous la forme que la page affiche.
     lecture : commentaire écrit à la main {k, resume, lecon} (facultatif). officiel : précisions de chess.com, si la partie y a été analysée.
@@ -348,20 +366,7 @@ def fiche(d, pseudo, compte=True, lecture=None, officiel=None):
     prec = precision(d)
     if officiel:
         prec = {'moi': officiel[d['moi']], 'lui': officiel['black' if d['moi'] == 'white' else 'white']}
-    lignes = []
-    for k, x in enumerate(coups):
-        e = explications.expliquer(d, k)
-        c = {'u': x['uci'], 's': fr(x['san']), 'c': x['etiquette'], 'v': round(vue[k], 1), 'e': note(x), 'p': x['perte'],
-             'h': x['pendule'], 't': x['duree'], 'x': e['texte'], 'a': phase(x)[0]}
-        if 'type' in e:
-            c['k'], c['q'] = e['type'], explications.QUESTION[e['type']]
-        if x['meilleur_uci'] and x['meilleur_uci'] != x['uci'] and x['etiquette'] != 'meilleur':
-            c['b'], c['bs'] = x['meilleur_uci'], fr(x['meilleur'])
-        if x['reponse_uci'] and x['perte'] >= 5:
-            c['r'], c['rs'] = x['reponse_uci'][0], fr(x['reponse'][0])
-        if x['perte'] >= FAUTE_GRAVE:
-            c['f'] = x['fen']
-        lignes.append(c)
+    lignes = [ligne(d, k) for k in range(len(coups))]
 
     def camp(q, mien):
         siens = [x for x in coups if x['moi'] == mien]

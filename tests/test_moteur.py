@@ -106,6 +106,13 @@ class Etapes(unittest.TestCase):
             return 'fini'
         self.assertEqual(moteur.mener(travail(), None), 'fini')
 
+    def test_un_seul_moteur_si_on_le_demande(self):
+        def travail():
+            yield [([], 10, 1)], self.compte
+        with mock.patch.object(moteur, 'Equipe', side_effect=FausseEquipe) as equipe:
+            moteur.mener(travail(), 'stockfish', 1)
+        equipe.assert_called_once_with('stockfish', 1)
+
     def test_une_erreur_revient_au_travail_qui_decide_de_la_suite(self):
         self.compte.side_effect = ZeroDivisionError
         def travail(rattraper):
