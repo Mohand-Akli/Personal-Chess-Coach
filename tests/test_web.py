@@ -91,7 +91,7 @@ class FauxStockfish:
         if self.panne:
             raise RuntimeError('Error: ce que dit JavaScript')
         p = Position()
-        for uci in ordres.split('\n')[2].split()[3:]:
+        for uci in next(ordre for ordre in ordres.split('\n') if ordre.startswith('position')).split()[3:]:
             p = p.jouer(p.lire_uci(uci))
         coup = p.uci(p.legaux()[0])
         return 'info depth 1 multipv 1 score cp 20 nodes 9 pv %s\nbestmove %s' % (coup, coup)
@@ -157,7 +157,9 @@ class LeCoachDansLaPage(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([self.demander('/api/partie/%d' % n)[0] for n in range(1, 5)], [200] * 4)
         self.assertEqual(len(FauxStockfish.lances), 3)      # quatre cœurs : trois moteurs, les mêmes d'un bout à l'autre
         self.assertTrue(all(m.demandes for m in FauxStockfish.lances))
-        self.assertRegex(FauxStockfish.lances[0].demandes[0], r'^ucinewgame\nsetoption name MultiPV value 2\nposition startpos\ngo nodes \d+$')
+        demandes = [demande for m in FauxStockfish.lances for demande in m.demandes]
+        self.assertIn('ucinewgame\nsetoption name MultiPV value 2\nposition startpos\ngo nodes 60000', demandes)      # l'évaluation d'une position, sans rien garder d'avant
+        self.assertIn('position startpos\ngo depth 8', demandes)      # la fin d'un regard, qui remonte la partie en gardant la mémoire de Stockfish
 
     async def test_arreter(self):
         await self.inscrire()
@@ -253,7 +255,7 @@ class LAnalyse(unittest.IsolatedAsyncioTestCase):
         vues = []
 
         def travail():
-            vues.append((yield [(['e2e4'] * n, 100, 1) for n in range(8)], lambda: vues.append('.')))
+            vues.append((yield [(['e2e4'] * n, 100, 1) for n in range(8)], lambda demande: vues.append('.')))
         await web.mener(travail(), Lent, 3)
         self.assertEqual(vues[:8], ['.'] * 8)
         self.assertEqual([suites[0]['v'] for suites in vues[8]], list(range(8)))

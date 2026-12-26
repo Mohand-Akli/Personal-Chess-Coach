@@ -130,7 +130,7 @@ export const patience = () => `Compte quelques minutes. ${matchMedia('(pointer: 
 // Quand trop peu de parties sont analysées dans une cadence, ou qu'elles l'ont été avec d'anciennes règles : le bouton pour en analyser vingt d'un coup.
 export function proposerAnalyses(cadence, d) {
   if (!d.a_analyser || d.n >= 10 && !d.a_refaire) return '';
-  const deja = d.a_refaire ? `Les étiquettes sont maintenant les mêmes sur tous tes appareils, et plus proches de celles de chess.com. ${d.a_refaire > 1 ? `${d.a_refaire} parties ont été notées` : 'Une partie a été notée'} avant ce changement.`
+  const deja = d.a_refaire ? `Les étiquettes sont maintenant plus proches de celles de l’aperçu de chess.com. ${d.a_refaire > 1 ? `${d.a_refaire} parties ont été notées` : 'Une partie a été notée'} avant ce changement.`
     : d.n ? `Stockfish n’a analysé que ${pluriel(d.n, 'partie')} ici : les chiffres seront plus sûrs avec une vingtaine.`
     : `Stockfish n’a encore analysé aucune de tes ${parties(cadence)}.`;
   return `<div class="boite"><h2>${d.a_refaire ? 'Des étiquettes plus justes' : d.n ? 'Encore peu de parties analysées' : 'Rien d’analysé pour l’instant'}</h2>

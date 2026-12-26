@@ -422,7 +422,9 @@ class Coach:
         h = next(h for h in self.historique if h['id'] == i)
         g = dict(self._retrouver(h), rated=h['classee'])
         d = yield from analyse.analyser(g, self.pseudo, self.livre, progres)
-        f = dict(analyse.fiche(d, self.pseudo, compte=not h['exclu'], officiel=g.get('accuracies')), id=i)
+        avant = self.parties.get(i, {})      # refaire une analyse garde le commentaire écrit à la main
+        lecture = {'k': avant['dec'], 'resume': avant['resume'], 'lecon': avant['lecon']} if avant.get('lu') else None
+        f = dict(analyse.fiche(d, self.pseudo, compte=not h['exclu'], lecture=lecture, officiel=g.get('accuracies')), id=i)
         with self.verrou:
             ecrire(self._du_joueur('parties', i + '.json'), f)
             self.parties[i] = f

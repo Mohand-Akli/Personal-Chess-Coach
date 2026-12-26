@@ -143,18 +143,18 @@ class CeQuePenseStockfish(AvecUnePartie):
         r = self.derouler(lambda coups, *_: suites((20, prevus[len(coups)])), 'e2e4 f7f6 d1h5 g7g6')[1]
         self.assertEqual((r['m'][-1]['c'], r['m'][-1]['x']), ('force', 'Le seul coup possible.'))
 
-    def test_l_etiquette_du_coup_d_avant_compte(self):
-        """Punir une faute est excellent, mais pas si elle consistait seulement à manquer sa chance. Il faut donc la même étiquette que celle affichée."""
+    def test_ce_qu_a_coute_le_coup_d_avant_compte(self):
+        """Punir une grosse faute est excellent : il faut donc savoir ce qu'elle a coûté, qu'elle vienne de la partie ou de l'essai."""
         avis = {10: suites((230, 'f3b3 d8d7'), (200, 'f1c4 g8f6')), 11: suites((-230, 'd8d7 b3b7'), (-250, 'b7b6 f1c4'))}
-        for faute, attendu in (('gaffe', 'excellent'), ('manque', 'meilleur')):
-            with self.subTest(faute=faute, ou='dans la partie'):
+        for perte, attendu in ((22.0, 'excellent'), (3.0, 'meilleur')):
+            with self.subTest(perte=perte, ou='dans la partie'):
                 self.coach.variante.quitter()
-                self.partie['m'][9].update(c=faute, v=70.0, p=22.0, b='d8f6')      # 5...dxe5
+                self.partie['m'][9].update(v=70.0, p=perte, b='d8f6')      # 5...dxe5
                 self.assertEqual(self.derouler(lambda coups, *_: avis[len(coups)], 'f3b3', 10)[1]['m'][-1]['c'], attendu)
         self.coach.variante.quitter()
         avis = {10: avis[10], 11: suites((250, 'b8c6 c1g5')), 12: suites((0, 'f3b3 d8d7'), (-10, 'f1c4 g8f6')), 13: suites((0, 'd8d7 b3b7'))}
         faites, r = self.derouler(lambda coups, *_: avis[len(coups)], 'a2a3 a7a6 f3b3', 10)      # joués d'un trait
-        self.assertEqual([x['c'] for x in r['m'][1:]], ['manque', 'meilleur'])
+        self.assertEqual([x['c'] for x in r['m'][1:]], ['manque', 'excellent'])
         self.assertEqual([(len(coups), effort) for coups, effort, _ in faites], [(13, 10000), (13, 60000), (12, 60000), (11, 60000), (10, 60000), (13, 250000), (12, 250000)])
 
     @staticmethod

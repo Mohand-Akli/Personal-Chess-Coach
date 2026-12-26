@@ -76,7 +76,7 @@ class Variante:
 
     def _a_chercher(self):
         """Ce que Stockfish doit évaluer maintenant : (coups, effort, variantes), ou None. L'étiquette d'un coup dépend aussi de la position d'avant,
-        et de l'étiquette du coup d'avant : de proche en proche, il lui faut tout l'essai."""
+        et de ce qu'a coûté le coup d'avant : de proche en proche, il lui faut tout l'essai."""
         if not self.affichee or self.panne:
             return None
         coups, k = self.affichee
@@ -163,21 +163,13 @@ class Variante:
         return analyse.decrire(n, self._mien(n), p.san(p.lire_uci(coups[-1])), coups[-1], p, avant, self.positions[coups], ici)
 
     def _coup_connu(self, coups, ligne):
-        """Pareil pour un coup qui a déjà sa ligne : elle garde son étiquette et ses chances de gagner, mais pas les évaluations."""
+        """Pareil pour un coup qui a déjà sa ligne : elle garde ses chances de gagner et ce qu'il a coûté, mais pas les évaluations."""
         chances = ligne['v'] if self._mien(len(coups) - 1) else 100 - ligne['v']
         avant, ici = [evaluation(chances + ligne['p'], ligne.get('b', ligne['u']))], [evaluation(100 - chances)]
-        return Etiquete(self._coup(coups, avant, ici), perte=ligne['p'], etiquette=ligne['c'])
+        return dict(self._coup(coups, avant, ici), perte=ligne['p'])
 
     def _mien(self, n):
         return (n % 2 == 0) == (self.partie['moi']['c'] == 'w')
-
-
-class Etiquete(dict):
-    """Un coup qui garde son étiquette. analyse.etiqueter la lit pour juger le coup suivant, mais commence par les refaire toutes."""
-
-    def __setitem__(self, cle, valeur):
-        if cle != 'etiquette':
-            super().__setitem__(cle, valeur)
 
 
 def apres(e):
