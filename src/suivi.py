@@ -20,6 +20,7 @@ from .echecs import lire_pgn
 from .guet import Guet
 from .ouvertures import Livre
 from .repertoire import repertoire
+from .variante import Variante
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DONNEES = os.path.join(RACINE, 'donnees')
@@ -79,10 +80,11 @@ class Coach:
         self.occupe = False                  # une analyse est en cours, une seule à la fois
         self.signaler = lambda faites, restantes: None      # l'application Android y branche sa notification
         self.lancer = self._en_arriere_plan      # comment mener un long travail : web.py fait autrement
+        self.variante = Variante(self)       # les coups que tu essaies sur l'échiquier
         self._charger(self.reglages.get('pseudo'))
 
-    def _en_arriere_plan(self, travail):
-        threading.Thread(target=moteur.mener, args=(travail, self.stockfish), daemon=True).start()
+    def _en_arriere_plan(self, travail, nombre=None):
+        threading.Thread(target=moteur.mener, args=(travail, self.stockfish, nombre), daemon=True).start()
 
     # ------------------------------------------------------------ le joueur
     def _chemin(self, *noms):
@@ -97,6 +99,7 @@ class Coach:
         self._repertoire = (None, None)
         self.ratees = set()      # parties que Stockfish n'a pas pu analyser : on ne les propose plus d'office
         self.lecture = None      # avancement de la toute première lecture des parties
+        self.variante.quitter()
         if self.pseudo:
             self.historique = lire(self._du_joueur('historique.json'), [])
             self.photos = lire(self._du_joueur('photos.json'), {})
@@ -358,6 +361,17 @@ class Coach:
         with self.verrou:
             ecrire(self._du_joueur('parties', i + '.json'), f)
             self.parties[i] = f
+
+    def essayer(self, i, k, coups, evaluer=False):
+        """La position après les k premiers coups de cette partie, puis ceux que tu essaies (voir variante.py)."""
+        with self.verrou:
+            partie = self.parties.get(str(i))
+            if not partie:
+                raise Refus('Cette partie est introuvable.')
+            try:
+                return self.variante.montrer(partie, k, coups, evaluer)
+            except ValueError as e:
+                raise Refus(str(e))
 
     # ------------------------------------------------------------ ce que la page affiche
     def etat(self):

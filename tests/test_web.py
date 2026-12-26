@@ -7,7 +7,7 @@ import time
 import unittest
 from unittest import mock
 
-from src import chesscom, web
+from src import chesscom, variante, web
 from src.echecs import Position
 
 from .outils import JOUR, LIVRE, FauxChessCom
@@ -96,6 +96,9 @@ class FauxStockfish:
         coup = p.uci(p.legaux()[0])
         return 'info depth 1 multipv 1 score cp 20 nodes 9 pv %s\nbestmove %s' % (coup, coup)
 
+    def interrompre(self):
+        self.interrompu = True
+
     def fermer(self):
         self.ferme = True
 
@@ -176,6 +179,57 @@ class LeCoachDansLaPage(unittest.IsolatedAsyncioTestCase):
         self.demander('/api/analyser', {'id': '1'})
         await self.attendre(lambda: not self.demander('/api/tache')[1]['file'])
         self.assertEqual(self.demander('/api/tache')[1]['erreur'], 'Stockfish ne démarre pas. Vérifie ta connexion, puis réessaie.')
+
+    def essayer(self, *coups):
+        return self.demander('/api/variante', {'id': '1', 'k': 0, 'coups': coups, 'evaluer': True})[1]
+
+    async def ouvrir_une_partie(self):
+        await self.inscrire()
+        self.demander('/api/analyser', {'id': '1'})
+        await self.attendre(lambda: self.demander('/api/partie/1')[0] == 200 and all(m.ferme for m in FauxStockfish.lances))
+        FauxStockfish.lances.clear()
+
+    async def test_un_coup_essaye_sur_l_echiquier(self):
+        await self.ouvrir_une_partie()
+        r = self.essayer('e2e4', 'a7a6')
+        self.assertEqual(([x['s'] for x in r['m']], 'g1f3' in r['permis'], r['fini']), (['e4', 'a6'], True, False))      # tout de suite
+        while not r['fini']:
+            await asyncio.sleep(0)
+            r = self.essayer('e2e4', 'a7a6')
+        self.assertEqual((r['m'][1]['e'], 'c' in r['m'][1], r['mieux']), ('+0,2', True, {'u': 'b1c3', 's': 'Cc3'}))
+        await asyncio.sleep(.01)
+        self.assertEqual([m.ferme for m in FauxStockfish.lances], [False])      # un seul Stockfish, prêt pour le coup suivant
+        self.assertEqual(self.demander('/api/variante', {}), (200, {}))
+        await self.attendre(lambda: FauxStockfish.lances[0].ferme)
+
+    async def test_le_stockfish_des_essais_s_arrete_seul(self):
+        await self.ouvrir_une_partie()
+        with mock.patch.object(variante, 'REPOS', .01):
+            self.essayer('e2e4')
+            while not (FauxStockfish.lances and FauxStockfish.lances[0].ferme):
+                await asyncio.sleep(.005)
+        self.assertTrue(self.essayer('e2e4')['fini'])      # ce qu'il a dit reste connu
+        self.assertEqual(len(FauxStockfish.lances), 1)
+
+    async def test_un_nouveau_coup_interrompt_la_recherche(self):
+        await self.ouvrir_une_partie()
+        vraie, arret = FauxStockfish.demander, asyncio.Event()
+
+        async def sans_fin(moteur, ordres):
+            reponse = await vraie(moteur, ordres)
+            if ordres.endswith('moves e2e4\ngo nodes 10000'):
+                await arret.wait()
+            return reponse
+        with mock.patch.object(FauxStockfish, 'demander', sans_fin), mock.patch.object(FauxStockfish, 'interrompre', lambda moteur: arret.set()):
+            self.essayer('e2e4')
+            await self.attendre(lambda: FauxStockfish.lances and FauxStockfish.lances[0].demandes)
+            self.assertFalse(self.essayer('d2d4')['fini'])
+            await self.attendre(lambda: arret.is_set())
+            while not self.essayer('d2d4')['fini']:
+                await asyncio.sleep(0)
+        self.assertEqual([d.split('\n')[1:] for d in FauxStockfish.lances[0].demandes[:2]], [['position startpos moves %s' % c, 'go nodes 10000'] for c in ('e2e4', 'd2d4')])
+        self.assertNotIn(('e2e4',), web.coach.variante.avis)
+        self.demander('/api/variante', {})
 
     async def test_une_erreur_imprevue_a_une_reponse(self):
         with mock.patch.object(web.coach, 'etat', side_effect=PermissionError('stockage plein')), mock.patch('traceback.print_exc') as journal:

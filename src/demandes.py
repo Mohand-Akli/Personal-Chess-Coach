@@ -62,6 +62,13 @@ def _analyser(coach, q):
     return coach.demander([str(q['id'])] if 'id' in q else coach.dernieres(q.get('cadence')))
 
 
+def _essayer(coach, q):
+    if 'id' in q:
+        return coach.essayer(q['id'], q.get('k'), q.get('coups'), q.get('evaluer'))
+    coach.variante.quitter()      # tu ne regardes plus de partie
+    return {}
+
+
 ACTIONS = {
     '/api/joueur': _joueur,
     '/api/lire': _lire,
@@ -69,5 +76,6 @@ ACTIONS = {
     '/api/contre': lambda coach, q: {'nouvelles': coach.contre(q.get('pseudo'))},
     '/api/analyser': _analyser,
     '/api/arreter': lambda coach, q: coach.arreter(),
+    '/api/variante': _essayer,
     '/api/stockfish': lambda coach, q: {'stockfish': bool(coach.chercher_stockfish())},
 }

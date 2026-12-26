@@ -58,6 +58,7 @@ function dessiner() {
   if (!S.etat.pseudo) { entete(); return accueil.accueil(); }
   if (!pret()) { entete(); return accueil.lecture(); }
   if (S.vue === 'partie') S.cadence = S.partie.disc;
+  else partie.fermer();
   if (!S.etat.disc[S.cadence]) S.cadence = CADENCES.find(c => S.etat.disc[c]);
   entete();
   VUES[S.vue].dessiner();
@@ -291,6 +292,7 @@ document.addEventListener('submit', async e => {
 });
 
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') return VUES[S.vue]?.echapper?.();
   const sens = {ArrowRight: 'plus', ArrowLeft: 'moins'}[e.key];
   if (!sens || e.metaKey || e.ctrlKey || e.altKey || e.target.closest('#onglets, input') || !VUES[S.vue]?.avancer) return;
   VUES[S.vue].avancer(sens);
@@ -298,13 +300,14 @@ document.addEventListener('keydown', e => {
   e.preventDefault();
 });
 for (const geste of ['wheel', 'touchmove', 'input']) addEventListener(geste, () => { touchee = true; }, {passive: true});
+addEventListener('pointerdown', e => { if (e.target.closest('#echiquier')) touchee = true; });
 
 let retard;
 addEventListener('resize', () => {
   clearTimeout(retard);
   retard = setTimeout(() => {
     bilan.courbe();
-    if (S.vue === 'partie' && S.partie && $('#graphique')) { partie.graphique(); partie.montrerCoup(); }
+    if (S.vue === 'partie' && S.partie && $('#graphique')) partie.graphique();
   }, 120);
 });
 addEventListener('popstate', () => lireAdresse());

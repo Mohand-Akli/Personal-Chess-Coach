@@ -153,7 +153,20 @@ nav { position: sticky; top: 0; z-index: 6; border-block: 1px solid var(--trait)
 .rang button { flex: none; }
 
 /* ---- échiquier ---- */
-.bd { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); width: 100%; aspect-ratio: 1; overflow: hidden; border-radius: 4px; user-select: none; }
+.bd {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 4px;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
 .bd > div { position: relative; aspect-ratio: 1; }
 .bd .l { background: var(--clair); color: var(--fonce); }
 .bd .d { background: var(--fonce); color: var(--clair); }
@@ -164,6 +177,20 @@ nav { position: sticky; top: 0; z-index: 6; border-block: 1px solid var(--trait)
 .bd .pc { position: absolute; inset: 0; }
 .bd .ar { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; pointer-events: none; }
 .bd .bg { position: absolute; top: 2%; right: 2%; z-index: 4; width: 40%; height: 40%; }
+
+/* Jouer : pièce jouable (pr), pièce choisie (ch), case permise (va), prise permise (pe), pièce tenue (ten), case visée (vi), choix d'une promotion (pm).
+   Le doigt fait défiler la page partout, sauf sur une pièce jouable. */
+.bd .pr { cursor: grab; touch-action: none; }
+.bd .ch { background-image: linear-gradient(rgba(56, 219, 255, .42) 0 0); }
+.bd .va, .bd .pe { cursor: pointer; }
+.bd .va::after, .bd .pe::after { content: ""; position: absolute; inset: 0; z-index: 2; background: radial-gradient(closest-side, rgba(0, 0, 0, .18) 33%, transparent 35%); }
+.bd .pe::after { background: radial-gradient(closest-side, transparent 80%, rgba(0, 0, 0, .18) 82% 99%, transparent 100%); }
+.bd .ten { z-index: 6; cursor: grabbing; }
+.bd .vi { box-shadow: inset 0 0 0 clamp(3px, .5vw, 5px) rgba(255, 255, 255, .8); }
+.bd > .pm { position: absolute; top: 0; z-index: 7; display: flex; flex-direction: column; width: 12.5%; aspect-ratio: auto; border-radius: 4px; background: #fff; box-shadow: 0 3px 16px rgba(0, 0, 0, .6); }
+.bd > .pm.bas { top: auto; bottom: 0; flex-direction: column-reverse; }
+.pm button { position: relative; padding: 0; aspect-ratio: 1; background: none; }
+.pm button:hover { background: rgba(56, 219, 255, .42); }
 
 /* Les pièces : silhouette (m), croix du roi (x), traits (t), détails pleins (f), bords épais (mw, mb). */
 .pc { display: block; width: 100%; height: 100%; }
@@ -227,7 +254,10 @@ p.lp { display: block; max-width: none; }
 .clk.adv { background: var(--gris); color: #2b3037; }
 
 .coup { display: flex; align-items: center; gap: 10px; font: 700 19px/1.25 var(--titres); }
-.coup .ev { margin-left: auto; color: var(--discret); font: 700 16px/1 var(--lecture); }
+.coup .ev { flex: none; margin-left: auto; color: var(--discret); font: 700 16px/1 var(--lecture); }
+.coup span:empty { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--bouton); }      /* l'étiquette arrive */
+#mieux > * { pointer-events: none; }
+.mot { min-height: 3.1em; }
 .fl { flex: none; width: 24px; height: 12px; }
 .seg button:has(.fl) { display: inline-flex; align-items: center; gap: 8px; }
 .mc { display: flex; align-items: center; gap: 10px; font-weight: 600; }
@@ -355,6 +385,7 @@ button.nb:hover { background: var(--bouton); }
 /* ---- ouverture ---- */
 .ov { display: grid; gap: 24px; align-items: start; }
 .mv { display: flex; flex-wrap: wrap; gap: 3px 2px; font-weight: 600; }
+.mv div { display: flex; }      /* un numéro reste à côté de son coup */
 .mv button { min-height: 36px; padding: 6px 7px; border-radius: 4px; background: none; }
 .mv button:hover { background: var(--bouton); }
 .mv span { align-self: center; padding-left: 8px; color: var(--discret); }
@@ -396,6 +427,7 @@ button.nb:hover { background: var(--bouton); }
   .but { font-size: 15px; }
   .st, .lr .st { grid-template-columns: 1fr; }
   .seg button:not(.b1, .b2) { padding: 9px 11px; }
+  .coup.essai { min-height: 48px; }      /* deux lignes, presque toujours */
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -48,7 +48,8 @@ Nothing else to install: Stockfish, the free chess engine, is inside the app.
 - **iPhone and iPad App:** Add the same coach to the home screen, without the App Store and without an account. It opens full screen, even without a connection (`web/`).
 - **Android App:** Get the same coach on an Android phone. Analyses go on when the screen is off (`android/`, `telephone.py`).
 - **Game Import:** Read every bullet, blitz and rapid game of a player from the public chess.com API. After that, come back to the page when a game ends: it appears by itself, most of the time within seconds (`chesscom.py`, `guet.py`).
-- **Game Review:** Evaluate each position with Stockfish and give each move one of the 11 chess.com labels, from *Brilliant* to *Blunder*, with an evaluation graph, an accuracy score and the best move as an arrow (`analyse.py`, `moteur.py`).
+- **Game Review:** Evaluate each position with Stockfish and give each move one of the 12 chess.com labels, from *Brilliant* to *Blunder*, with an evaluation graph, an accuracy score and the best move as an arrow (`analyse.py`, `moteur.py`).
+- **Playable Board:** Move the pieces in a reviewed game to see what another move would have given. Play on for both sides: Stockfish labels each move you try and shows the best reply (`variante.py`).
 - **Brilliant Moves:** Recognize a real sacrifice, even when the piece can only be taken later or the opponent does better to leave it (`analyse.py`).
 - **Plain-Language Explanations:** Say why a move is a mistake, what the opponent could answer and which question would have avoided it (`explications.py`).
 - **Three Separate Reports:** Follow your rating, win rate, accuracy, clock and serious mistakes in bullet, blitz and rapid, never mixed together (`stats.py`).
@@ -89,6 +90,7 @@ Nothing else to install: Stockfish, the free chess engine, is inside the app.
 │   ├── stats.py           # Statistics and milestones
 │   ├── suivi.py           # Your games, settings and analysis queue
 │   ├── telephone.py       # Starts the coach inside the Android app
+│   ├── variante.py        # Evaluates the moves you try on the board
 │   └── web.py             # Runs the coach inside a web browser
 ├── tests/                 # Tests, no Internet needed
 └── web/                   # Web app: runs src/ and Stockfish in a browser
@@ -166,6 +168,8 @@ The page has five tabs:
 - **Mes erreurs:** your serious mistakes, to replay.
 - **Prochain palier:** your next milestone and how to reach it.
 - **Mon ouverture:** the openings you play.
+
+In a review, the board is playable. Drag a piece, or click it and then a square, and keep going for White and for Black. The first evaluation takes a second or two. **Meilleur coup** plays the move Stockfish would choose, the arrow keys go back and forth, and **Revenir à la partie** (or the Esc key) returns to the game.
 
 You can also list players to ignore, for example a friend you play for fun. Those games stay visible but do not count in your statistics.
 

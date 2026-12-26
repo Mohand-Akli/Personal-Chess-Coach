@@ -1,6 +1,6 @@
 // Une partie analysée : l'échiquier, l'explication de chaque coup, le graphique et le tableau, comme sur chess.com.
 import {$, $$, COMPTEES, ETIQUETTES, FAUTES, RESULTATS, S, api, badge, icone, nombre, pendule, poser, propre, quand} from './commun.js';
-import {DEPART, VERT, afficher, jouer, lire} from './echiquier.js';
+import {DEPART, VERT, afficher, annoter, annuler, jouer, lire, permettre} from './echiquier.js';
 
 const QUESTIONS = ['', 'Que vient d’attaquer son dernier coup ?', 'Est-ce que j’ai un échec ou une prise ?',
   'Qui peut prendre ma pièce, et que protégeait-elle ?', 'Quel échec ou quelle prise aura-t-il après mon coup ?'];
@@ -10,6 +10,7 @@ const PION = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentCol
 
 let demi = 0;            // nombre de demi-coups joués sur l'échiquier
 let montre = 'coup';     // ce que montre l'échiquier : le coup joué, la réponse (« reponse ») ou le meilleur coup (« meilleur »)
+let essai = null;        // les coups que tu essaies : {k : le nombre de coups de la partie avant eux, coups (UCI), noms (en français), n : combien sont sur l'échiquier}
 let reduit = false;      // tableau replié, comme sur chess.com
 
 const mien = k => (k % 2 === 0) === (S.partie.moi.c === 'w');
@@ -20,6 +21,9 @@ export async function ouvrir(id, k) {
   S.partie = await api('/api/partie/' + id);
   demi = k != null ? k + 1 : S.partie.dec != null ? S.partie.dec + 1 : S.partie.m.length;
   montre = 'coup';
+  essai = null;
+  demande++;
+  reponses.clear();
 }
 
 export function dessiner() {
@@ -125,7 +129,7 @@ export function graphique() {
     : `<circle cx="${dans(x(i + 1), largeur)}" cy="${dans(y(points[i + 1]), HAUTEUR)}" r="4" fill="${ETIQUETTES[m.c].couleur}" stroke="#172332"><title>${numero(i)}${m.s} : ${ETIQUETTES[m.c].nom}</title></circle>`);
   svg.setAttribute('viewBox', `0 0 ${largeur} ${HAUTEUR}`);
   svg.innerHTML = `<path fill="#fff" d="M0 ${HAUTEUR}V${y(50)}${courbe.join('')}V${HAUTEUR}Z"/><path stroke="#7f8790" d="M0 ${HAUTEUR / 2}H${largeur}"/>
-    <path id="curseur" stroke="#38dbff" stroke-width="2.5"/>${pastilles.join('')}`;
+    <path id="curseur" stroke="#38dbff" stroke-width="2.5" d="M${x(demi)} 0V${HAUTEUR}"/>${pastilles.join('')}`;
   svg.onclick = e => {
     const cadre = svg.getBoundingClientRect();
     aller(Math.max(1, Math.min(n, Math.round(n * (e.clientX - cadre.left) / cadre.width))));
@@ -136,33 +140,52 @@ export function graphique() {
 function aller(n) {
   demi = n;
   montre = 'coup';
+  essai = null;
   montrerCoup();
 }
 
-export function montrerCoup() {
-  const g = S.partie, noirs = g.moi.c === 'b', k = demi - 1, m = g.m[k], avant = m ? position(k) : lire(DEPART), apres = m ? jouer(avant, m.u) : avant;
-  let vue = {p: avant};
-  if (m && montre === 'meilleur' && m.b) vue = {p: jouer(avant, m.b), coup: m.b, badge: [m.b.slice(2, 4), 'meilleur']};
-  else if (m && montre === 'reponse' && m.r) vue = {p: jouer(apres, m.r), coup: m.r};
-  else if (m) vue = {p: apres, coup: m.u, badge: [m.u.slice(2, 4), m.c], fleches: [m.b ? [m.b, VERT] : [m.u, VERT, true]]};
-  afficher($('#echiquier'), {...vue, retourne: noirs, texte: m ? `Position après ${numero(k)}${m.s}` : 'Position de départ'});
+// La position affichée : les k premiers coups de la partie, puis ces coups-là.
+function ici() {
+  const m = S.partie.m[demi - 1];
+  if (essai) return {k: essai.k, coups: essai.coups.slice(0, essai.n)};
+  if (m?.b && montre === 'meilleur') return {k: demi - 1, coups: [m.b]};
+  if (m?.r && montre === 'reponse') return {k: demi, coups: [m.r]};
+  return {k: demi, coups: []};
+}
 
-  barreDEvaluation(m, noirs);
+export function montrerCoup() {
+  const g = S.partie, k = demi - 1, m = g.m[k], lieu = ici(), noirs = g.moi.c === 'b';
+  afficher($('#echiquier'), {p: lieu.coups.reduce((p, uci) => jouer(p, uci), position(lieu.k)), coup: lieu.coups[lieu.coups.length - 1] ?? g.m[lieu.k - 1]?.u,
+    retourne: noirs, texte: essai ? 'Une position que tu essaies' : m ? `Position après ${numero(k)}${m.s}` : 'Position de départ', ...notes()});
+
   const reste = moi => {
-    for (let i = k; i >= 0; i--) if (mien(i) === moi) return g.m[i].h;
+    for (let i = essai ? essai.k - 1 : k; i >= 0; i--) if (mien(i) === moi) return g.m[i].h;
     return g.base || null;
   };
   $('#temps-lui').textContent = pendule(reste(false));
   $('#temps-moi').textContent = pendule(reste(true));
-  poser($('#explication'), m ? explication(m, k) : '<p>Position de départ. Avance avec les flèches du clavier.</p>');
+  if (!essai) {
+    barreDEvaluation(m, noirs);
+    poser($('#explication'), m ? explication(m, k) : '<p>Position de départ. Avance avec les flèches du clavier.</p>');
+  }
+  demander();
 
   $('#curseur').setAttribute('d', `M${$('#graphique').viewBox.baseVal.width * demi / g.m.length} 0V${HAUTEUR}`);
   const liste = $('#coups');
   $$('button', liste).forEach(b => b.setAttribute('aria-current', +b.dataset.coup === k));
   const actuel = $('[aria-current=true]', liste);
   if (actuel) liste.scrollTop = Math.max(0, actuel.offsetTop - liste.clientHeight / 2);
-  for (const p of ['debut', 'moins']) $(`[data-aller=${p}]`).disabled = demi === 0;
-  for (const p of ['plus', 'fin']) $(`[data-aller=${p}]`).disabled = demi === g.m.length;
+  for (const p of ['debut', 'moins']) $(`[data-aller=${p}]`).disabled = essai ? !essai.k && !essai.n : demi === 0;
+  for (const p of ['plus', 'fin']) $(`[data-aller=${p}]`).disabled = essai ? essai.n === essai.coups.length : demi === g.m.length;
+}
+
+// L'étiquette et les flèches de la position affichée.
+function notes() {
+  const m = S.partie.m[demi - 1], r = essai && reponses.get(cle(ici())), etiquette = x => x?.c && [x.u.slice(2, 4), x.c];
+  if (essai) return {badge: etiquette(essai.n ? r?.m[essai.n - 1] : S.partie.m[essai.k - 1]), fleches: r?.mieux ? [[r.mieux.u, VERT]] : []};
+  if (m?.b && montre === 'meilleur') return {badge: [m.b.slice(2, 4), 'meilleur']};
+  if (!m || m.r && montre === 'reponse') return {};
+  return {badge: etiquette(m), fleches: [m.b ? [m.b, VERT] : [m.u, VERT, true]]};
 }
 
 // La barre à gauche de l'échiquier : la part des Blancs, et l'évaluation du côté de celui qui mène.
@@ -175,10 +198,13 @@ function barreDEvaluation(m, noirs) {
   $('.k', barre).style.color = noirs ? '#fff' : '#262421';
 }
 
+// Le coup, son étiquette et son évaluation. Pendant un essai, les deux dernières peuvent se faire attendre.
+const titre = (m, k) => `${badge(m.c)}<span>${numero(k)}${m.s} ${m.c ? ETIQUETTES[m.c].dit : ''}</span><span class="ev">${m.e === '#' ? 'Mat' : m.e || '…'}</span>`;
+
 function explication(m, k) {
   const g = S.partie, moi = mien(k), faute = FAUTES.includes(m.c), decisif = k === g.dec;
   const choix = (vue, texte) => `<button type="button" data-montre="${vue}" aria-pressed="${montre === vue}">${texte}</button>`;
-  let html = `<div class="coup">${badge(m.c)}<span>${numero(k)}${m.s} ${ETIQUETTES[m.c].dit}</span><span class="ev">${m.e === '#' ? 'Mat' : m.e}</span></div>`;
+  let html = `<div class="coup">${titre(m, k)}</div>`;
   html += decisif ? `<p><b>${g.tete || (g.r === 'N' ? 'Le tournant de la partie.' : 'Le moment décisif.')}</b> ${g.resume}</p><p class="mut">${g.lecon}</p>` : `<p>${m.x}</p>`;
   if (moi && faute && m.q && !decisif) html += `<p class="mut">La question à te poser : ${QUESTIONS[m.q]}</p>`;
   if (!m.b && m.c !== 'force') html += `<p class="mc">${FLECHE}${moi ? 'Tu as joué le meilleur coup de l’ordinateur.' : 'C’était le meilleur coup de l’ordinateur.'}</p>`;
@@ -186,12 +212,109 @@ function explication(m, k) {
     html += `<div class="seg">${choix('coup', moi ? 'Ton coup' : 'Son coup')}${faute && m.r ? choix('reponse', `${moi ? 'Sa réponse' : 'Ta réponse'} : ${m.rs}`) : ''}${
       m.b ? choix('meilleur', `${FLECHE}Meilleur coup : ${m.bs}`) : ''}</div>`;
   }
+  if (montre !== 'coup') html += '<p class="sm mut">Tu peux jouer la suite sur l’échiquier.</p>';
   return html;
+}
+
+/* ---- les coups que tu essaies : Python dit lesquels sont permis, Stockfish ce qu'ils valent ---- */
+const reponses = new Map();      // ce que le coach a dit de chaque position de cette partie
+let demande = 0;                 // change avec la position affichée : une réponse en retard ne compte plus
+let jouable, notees;             // dans cette position : les coups permis sont en place, et les notes affichées
+let reveille = false;            // un Stockfish est prêt pour tes essais
+
+const cle = ({k, coups}) => `${k} ${coups}`;
+const interroger = evaluer => {
+  reveille = reveille || evaluer;
+  return api('/api/variante', {id: S.partie.id, ...ici(), evaluer});
+};
+
+// Demande au coach ce qu'il sait de la position affichée, jusqu'à ce que Stockfish ait fini de l'évaluer.
+async function demander() {
+  const celle = ++demande, lieu = cle(ici()), evaluer = !!essai;
+  let r = reponses.get(lieu);
+  jouable = false;
+  notees = JSON.stringify(notes());
+  if (r) recevoir(r);
+  while (!r || evaluer && !r.fini) {
+    try {
+      r = await interroger(evaluer);
+    } catch (e) {
+      if (celle === demande && essai) poser($('#explication'), `<p>${e.message}</p>`);
+      return;
+    }
+    if (celle !== demande) return;
+    reponses.set(lieu, r);
+    recevoir(r);
+    if (evaluer) await new Promise(suite => setTimeout(suite, r.m[r.m.length - 1]?.c ? 400 : 80));
+    if (celle !== demande) return;
+  }
+}
+
+function recevoir(r) {
+  const noeud = $('#echiquier'), retourne = S.partie.moi.c === 'b', choisir = () => { if (!essai) interroger(true).catch(() => {}); };      // Stockfish prend de l'avance
+  if (!jouable) permettre(noeud, {retourne, permis: r.permis, choisir, jouer: essayer});
+  jouable = true;
+  if (!essai) return;
+  montrerEssai(r);
+  const nouvelles = notes();
+  if (notees === (notees = JSON.stringify(nouvelles))) return;
+  annoter(noeud, retourne, nouvelles);
+}
+
+// Le panneau d'un essai. Ses boutons ne bougent pas, ni quand la ligne s'allonge, ni quand Stockfish précise sa réponse : on peut cliquer vite.
+function montrerEssai(r) {
+  const {k, n, coups, noms} = essai, m = n ? r.m[n - 1] : S.partie.m[k - 1];
+  r.m.forEach((x, i) => { noms[i] = x.s; });
+  if (!$('#mieux')) poser($('#explication'), `<div class="coup essai"></div>
+    <div class="seg"><button type="button" id="mieux"></button><button type="button" id="abandonner">Revenir à la partie</button></div><div class="mv"></div><p class="mot"></p>`);
+  const changer = (selecteur, html) => {
+    const noeud = $('#explication ' + selecteur);
+    if (noeud.source !== html) poser(noeud, noeud.source = html);
+  };
+  changer('.coup', m ? titre(m, k + n - 1) : '<span>Position de départ</span>');
+  changer('.mv', coups.map((_, i) => {
+    const coup = `<button type="button" data-essai="${i + 1}" aria-current="${i + 1 === n}">${noms[i] || '…'}</button>`;
+    return i && (k + i) % 2 ? coup : `<div><span>${numero(k + i)}</span>${coup}</div>`;
+  }).join(''));
+  changer('#mieux', `${FLECHE}Meilleur coup : ${r.mieux ? r.mieux.s : '…'}`);
+  changer('.mot', r.fin === 'pat' ? 'Pat : plus aucun coup possible, la partie est nulle.' : r.panne || n && m.x || '');
+  $('#mieux').hidden = !!(r.fin || r.panne);
+  if (!m || m.e) barreDEvaluation(m, S.partie.moi.c === 'b');
+}
+
+// Joue un coup dans la position affichée. Tant que tes coups sont ceux de la partie, tu restes dans la partie.
+function essayer(uci) {
+  const lieu = ici(), coups = [...lieu.coups, uci];
+  let suivis = 0;
+  while (suivis < coups.length && S.partie.m[lieu.k + suivis]?.u === coups[suivis]) suivis++;
+  const k = lieu.k + suivis, siens = coups.slice(suivis);
+  if (!siens.length) return aller(k);
+  if (essai?.k === k && siens.every((c, i) => c === essai.coups[i])) essai.n = siens.length;      // tu refais un coup défait : la suite est encore là
+  else essai = {k, coups: siens, noms: [], n: siens.length};
+  montrerCoup();
+}
+
+export function echapper() {
+  if (!annuler() && (essai || montre !== 'coup')) aller(demi);
+}
+
+// Tu quittes la partie : le Stockfish des essais peut s'arrêter.
+export function fermer() {
+  demande++;
+  essai = null;
+  if (reveille) api('/api/variante', {}).catch(() => {});
+  reveille = false;
 }
 
 /* ---- déplacements ---- */
 export function avancer(ou) {
   const n = S.partie.m.length;
+  if (essai && ou !== 'faute') {      // dans l'essai d'abord, puis dans la partie
+    const {k, coups} = essai, vers = {debut: 0, moins: essai.n - 1, plus: essai.n + 1, fin: coups.length}[ou];
+    if (!essai.n && vers <= 0) return aller(ou === 'debut' ? 0 : Math.max(0, k - 1));
+    essai.n = Math.min(vers, coups.length);
+    return montrerCoup();
+  }
   if (ou !== 'faute') return aller(ou === 'debut' ? 0 : ou === 'fin' ? n : Math.max(0, Math.min(n, demi + (ou === 'plus' ? 1 : -1))));
   const fautes = S.partie.m.map((_, i) => i).filter(i => mien(i) && ['erreur', 'gaffe', 'manque'].includes(S.partie.m[i].c));
   if (fautes.length) aller((fautes.find(i => i + 1 > demi) ?? fautes[0]) + 1);
@@ -219,6 +342,14 @@ export function clic(bouton, q) {
   } else if (q.montre) {
     montre = q.montre;
     montrerCoup();
+  } else if (q.essai) {
+    essai.n = +q.essai;
+    montrerCoup();
+  } else if (bouton.id === 'mieux') {
+    const {mieux} = reponses.get(cle(ici())) || {};
+    if (mieux) essayer(mieux.u);
+  } else if (bouton.id === 'abandonner') {
+    aller(demi);
   } else if (q.aller) avancer(q.aller);
   else return false;
   return true;

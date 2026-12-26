@@ -3,6 +3,7 @@
 Il n'y a ici ni serveur, ni programme à lancer, et un seul fil fait tout : les longs travaux avancent par étapes, et le coach répond à la page entre deux."""
 import asyncio
 import calendar
+import contextlib
 import functools
 import json
 import re
@@ -23,11 +24,11 @@ def demarrer(donnees, echange, avance, stockfish, coeurs, client=chesscom):
     coach = Coach(donnees, client)
     coach.stockfish = 'navigateur'
 
-    def lancer(travail):
-        tache = asyncio.ensure_future(mener(travail, stockfish, min(6, int(coeurs) // 2 + 1)))
+    def lancer(travail, nombre=min(6, int(coeurs) // 2 + 1)):
+        tache = asyncio.ensure_future(mener(travail, stockfish, nombre))
         travaux.add(tache)
         tache.add_done_callback(travaux.discard)
-    coach.lancer = lancer
+    coach.lancer, coach.variante.reveil = lancer, asyncio.Event()
 
 
 def repondre(chemin, contenu=None):
@@ -97,9 +98,29 @@ class Equipe:
             for tache in taches:      # après une erreur ou un arrêt, les autres positions n'intéressent plus personne
                 tache.cancel()
 
+    def interrompre(self):
+        for m in self.moteurs:
+            m.interrompre()
+
     def fermer(self):
         for m in self.moteurs:
             m.fermer()
+
+
+async def veiller(equipe, demande, signal, delai):
+    """Ce que fait moteur.veiller, sans fil supplémentaire."""
+    if not demande:
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(signal.wait(), delai)
+        return None
+    recherche = asyncio.ensure_future(equipe.evaluer(*demande))
+    recherche.add_done_callback(lambda _: signal.set())
+    await signal.wait()
+    finie = recherche.done()
+    while not recherche.done():
+        equipe.interrompre()
+        await asyncio.wait([recherche], timeout=.05)
+    return recherche.result() if finie else None
 
 
 async def mener(travail, stockfish, nombre):
@@ -109,13 +130,17 @@ async def mener(travail, stockfish, nombre):
         while True:
             await asyncio.sleep(0)      # la page a peut-être une question
             try:
-                demandes, apres_chacune = suite()
+                etape = suite()
             except StopIteration as fin:
                 return fin.value
             try:
-                if demandes and not equipe:
+                if etape[0] and not equipe:
                     equipe = Equipe(stockfish, nombre)
-                suite = functools.partial(travail.send, await equipe.evaluer_tout(demandes, apres_chacune) if demandes else [])
+                if isinstance(etape, moteur.Veille):
+                    reponse = await veiller(equipe, *etape)
+                else:
+                    reponse = await equipe.evaluer_tout(*etape) if etape[0] else []
+                suite = functools.partial(travail.send, reponse)
             except Exception as e:
                 suite = functools.partial(travail.throw, e)
     finally:
