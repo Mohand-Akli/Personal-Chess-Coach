@@ -104,7 +104,7 @@ def causes(d, k):
 
     if apres['t'] == 'mate' and 0 < apres['v'] <= 3 and not (avant['t'] == 'mate' and avant['v'] < 0):
         trouvees.append({'c': 'mat_permis', 'n': apres['v']})
-    if avant['t'] == 'mate' and 0 < avant['v'] <= 3 and not (apres['t'] == 'mate' and apres['v'] <= 0):
+    if avant['t'] == 'mate' and 0 < avant['v'] <= 3 and (avant['v'] == 1 or not (apres['t'] == 'mate' and apres['v'] <= 0)):
         trouvees.append({'c': 'mat_rate', 'n': avant['v']})
 
     if x['reponse_uci']:
@@ -215,12 +215,14 @@ def _bon_coup(d, k):
         t = '%s donne%s %s, et c’est le meilleur coup.' % ('Tu' if moi else 'Il', 's' if moi else '', jouee)
     elif e == 'delicat':
         t = _piege(x, jouee)
+    elif e == 'excellent' and not x['seul_bon']:
+        return 'Le meilleur coup, juste au bon moment : %s.' % ('il vient de se tromper, et tu en profites' if moi else 'tu viens de te tromper, et il en profite')
     elif e == 'excellent':
         t = 'Le seul bon coup de la position.' + (' Le suivant, %s, était bien moins fort.' % fr(x['second_san']) if x['second_san'] else '')
     elif e == 'meilleur':
         t = ('Le premier choix' if x['uci'] == x['meilleur_uci'] else 'Aussi fort que le premier choix') + ' de Stockfish.'
     elif e == 'tres_bien':
-        t = 'Presque aussi bon que le meilleur coup.'
+        t = 'Aussi bon que le premier choix de Stockfish, ou presque.'
     else:
         t = 'Correct, mais il y avait un peu plus précis.'
     if moi and prec and prec['perte'] >= 20 and e in ('brillant', 'excellent', 'meilleur', 'tres_bien'):
@@ -301,6 +303,8 @@ def _mauvais_coup(d, k):
         t = '%s gagner du matériel : %s.' % ('Tu pouvais' if moi else 'Il pouvait', suite(x['no'], x['blancs'], x['suite'][:5]))
     elif genre == 'roi_expose':
         t = '%s roi est trop exposé : %s lance l’attaque (%s).' % (maj(ton), reponse, suite_adverse(x, 5))
+    elif x['chances0'] < 20:
+        t = '%s position était déjà perdue, et %s l’aggrave encore.' % ('Ta' if moi else 'Sa', suite_adverse(x, 1) or 'ce coup')
     else:
         t = 'Après %s, %s chances de gagner tombent de %d %% à %d %%.' % (
             suite_adverse(x, 1) or 'ce coup', 'tes' if moi else 'ses', round(x['chances0']), round(x['chances1']))
