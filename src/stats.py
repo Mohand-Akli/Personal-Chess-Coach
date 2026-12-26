@@ -210,7 +210,7 @@ def _fautes(parties):
             joues[x['a']] += 1
             if x['t'] is not None:
                 temps.append(x['t'])
-            if x['p'] < FAUTE_GRAVE or 'k' not in x:      # un coup théorique n'est jamais une faute
+            if x['p'] < FAUTE_GRAVE or 'k' not in x:      # un coup théorique, ou bon au premier regard, n'est pas une faute
                 continue
             graves[x['a']] += 1
             familles[FAMILLE[x['k']]] += 1

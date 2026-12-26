@@ -452,6 +452,21 @@ class FileDAnalyses(AvecUnCoach):
         self.assertEqual((e['disc']['blitz']['a_analyser'], e['disc']['blitz']['a_refaire'], e['disc']['blitz']['n']), (2, 0, 2))
         self.assertFalse(any(p.get('vieille') for p in e['liste']))
 
+    def test_refaire_une_partie_garde_le_commentaire_ecrit_a_la_main(self):
+        self.feu_vert.set()
+        self.coach.demander(['4', '3'])
+        attendre(lambda: not self.coach.occupe)
+        ecrit = {'dec': 7, 'resume': 'Mon résumé.', 'lecon': 'Ma leçon.', 'lu': True}
+        self.coach.parties['4'].update(ecrit, regles=analyse.REGLES - 1)
+        self.coach.parties['3'].update(regles=analyse.REGLES - 1)
+        automatique = {c: self.coach.parties['3'][c] for c in ecrit}
+        self.coach.demander(['4', '3'])
+        attendre(lambda: not self.coach.occupe)
+        for i, attendu in (('4', ecrit), ('3', automatique)):
+            refaite = lire(os.path.join(self.coach._du_joueur('parties'), i + '.json'))
+            self.assertEqual({c: refaite[c] for c in ecrit}, attendu)
+            self.assertEqual(refaite['regles'], analyse.REGLES)
+
     def test_arreter_puis_reprendre(self):
         self.coach.demander(['4', '3'])
         attendre(lambda: self.commencees)

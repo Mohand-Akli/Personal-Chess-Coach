@@ -75,19 +75,26 @@ class Equipe:
             self.libres.put_nowait(m)
 
     async def evaluer(self, coups, noeuds, variantes):
+        lignes, = await self._demander([moteur.ordres(coups, noeuds, variantes)])
+        return moteur.lire_suites(lignes)
+
+    async def parcourir(self, *parcours):
+        return [moteur.lire_finies(lignes) for lignes in await self._demander(moteur.etapes(moteur.Parcours(*parcours)))]
+
+    async def _demander(self, dialogues):
+        """Un seul Stockfish mène ces dialogues, l'un après l'autre. Rend les lignes de chaque réponse."""
         m = await self.libres.get()
         try:
-            lignes = await m.demander('\n'.join(moteur.ordres(coups, noeuds, variantes)))
+            return [(await m.demander('\n'.join(ordres))).split('\n') for ordres in dialogues]
         except Exception as e:
             raise RuntimeError('Stockfish ne démarre pas. Vérifie ta connexion, puis réessaie.') from e
         finally:
             self.libres.put_nowait(m)
-        return moteur.lire_suites(lignes.split('\n'))
 
     async def evaluer_tout(self, demandes, apres_chacune):
         async def une(demande):
-            reponse = await self.evaluer(*demande)
-            apres_chacune()
+            reponse = await (self.parcourir if isinstance(demande, moteur.Parcours) else self.evaluer)(*demande)
+            apres_chacune(demande)
             return reponse
 
         taches = [asyncio.ensure_future(une(d)) for d in demandes]
@@ -123,8 +130,8 @@ async def veiller(equipe, demande, signal, delai):
 
 
 async def mener(travail, stockfish, nombre):
-    """Mène un long travail jusqu'à son résultat. À chaque étape, il donne des positions à évaluer (coups, nœuds, variantes) et de quoi suivre leur
-    avancement, puis reçoit leurs évaluations, ou l'erreur qui les a empêchées."""
+    """Mène un long travail jusqu'à son résultat. À chaque étape, il donne des positions à évaluer (coups, nœuds, variantes), ou des parcours, et de quoi
+    suivre leur avancement, puis reçoit leurs évaluations, ou l'erreur qui les a empêchées."""
     equipe, suite = None, functools.partial(next, travail)
     try:
         while True:

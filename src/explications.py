@@ -7,6 +7,9 @@ FAUTES = ('imprecision', 'erreur', 'manque', 'gaffe')
 NOMS = {'P': ('pion', False), 'N': ('cavalier', False), 'B': ('fou', False), 'R': ('tour', True), 'Q': ('dame', True), 'K': ('roi', False)}      # nom, féminin
 LETTRES = {'N': 'C', 'B': 'F', 'R': 'T', 'Q': 'D', 'K': 'R'}
 
+# Les étiquettes viennent de regards rapides, et ces phrases d'une recherche plus longue. Quand elles se contredisent, la phrase le dit.
+AU_PREMIER_REGARD = {'imprecision': 'une imprécision', 'erreur': 'une erreur', 'manque': 'une occasion manquée', 'gaffe': 'une gaffe'}
+
 # La question à se poser avant de jouer, selon le type de faute
 QUESTION = {'menace_ignoree': 1, 'capture_ratee': 2, 'mat_rate': 2, 'gain_rate': 2, 'pose_en_prise': 3, 'mauvais_echange': 3, 'defense_oubliee': 3,
             'mat_permis': 4, 'double_attaque': 4, 'tactique_subie': 4, 'roi_expose': 4, 'positionnel': 0}
@@ -205,22 +208,29 @@ def _bon_coup(d, k):
     moi, e = x['moi'], x['etiquette']
     p = Position(x['fen'])
     jouee = piece(p.cases[p.lire_uci(x['uci'])[0]], 'ton' if moi else 'son')
+    premier = x['uci'] == x['meilleur_uci']
     if x['san'].endswith('#'):
         return 'Échec et mat.' if moi else 'Il te met échec et mat.'
+    if e not in ('theorique', 'force', 'delicat') and x['perte'] >= (10 if e == 'bon' else 5):
+        return 'Un bon coup au premier regard, moins bon quand Stockfish cherche plus longtemps. ' + _mauvais_coup(d, k)['texte']
     if e == 'theorique':
         t = 'Coup connu de l’ouverture.'
     elif e == 'force':
         t = 'Le seul coup possible.'
     elif e == 'brillant':
-        t = '%s donne%s %s, et c’est le meilleur coup.' % ('Tu' if moi else 'Il', 's' if moi else '', jouee)
+        t = '%s donne%s %s, et c’est %s coup.' % ('Tu' if moi else 'Il', 's' if moi else '', jouee, 'le meilleur' if premier else 'un très bon')
     elif e == 'delicat':
         t = _piege(x, jouee)
-    elif e == 'excellent' and not x['seul_bon']:
+    elif e == 'excellent' and x['seul_bon']:
+        t = 'Le seul bon coup de la position.' + (' Le suivant, %s, était bien moins fort.' % fr(x['second_san']) if x['second_san'] else '')
+    elif e == 'excellent' and prec and prec['perte'] >= 10:
         return 'Le meilleur coup, juste au bon moment : %s.' % ('il vient de se tromper, et tu en profites' if moi else 'tu viens de te tromper, et il en profite')
     elif e == 'excellent':
-        t = 'Le seul bon coup de la position.' + (' Le suivant, %s, était bien moins fort.' % fr(x['second_san']) if x['second_san'] else '')
+        t = 'Un très bon coup, au bon moment.'
     elif e == 'meilleur':
-        t = ('Le premier choix' if x['uci'] == x['meilleur_uci'] else 'Aussi fort que le premier choix') + ' de Stockfish.'
+        t = ('Le premier choix' if premier else 'Aussi fort que le premier choix') + ' de Stockfish.'
+    elif premier:
+        t = '%s. En cherchant plus longtemps, Stockfish en fait même son premier choix.' % ('Très bien' if e == 'tres_bien' else 'Correct')
     elif e == 'tres_bien':
         t = 'Aussi bon que le premier choix de Stockfish, ou presque.'
     else:
@@ -250,8 +260,13 @@ def _mauvais_coup(d, k):
     moi = x['moi']
     ton, son = ('ton', 'son') if moi else ('son', 'ton')
     mieux, reponse = fr(x['meilleur']), fr(x['reponse'][0]) if x['reponse'] else ''
+    regard = 'Au premier regard, %s. En cherchant plus longtemps, Stockfish ' % AU_PREMIER_REGARD.get(x['etiquette'])
+    if x['uci'] == x['meilleur_uci']:
+        return {'texte': regard + 'ne trouve pas mieux.', 'type': 'positionnel'}
     z = causes(d, k)[0]
     genre, perdue = z['c'], None
+    if genre != 'mat_rate' and x['avant']['t'] == x['apres']['t'] == 'mate' and x['avant']['v'] > 0 >= x['apres']['v']:
+        return {'texte': '%s un mat, mais plus lent : %s matait en %d.' % ('Tu gardes' if moi else 'Il garde', mieux, x['avant']['v']), 'type': 'mat_rate'}
 
     if genre == 'mat_permis':
         t = '%s un mat en %d%s %s.' % ('Tu laisses' if moi else 'Il te laisse', z['n'], ' :' if z['n'] == 1 else ', qui commence par', reponse)
@@ -305,12 +320,15 @@ def _mauvais_coup(d, k):
         t = '%s roi est trop exposé : %s lance l’attaque (%s).' % (maj(ton), reponse, suite_adverse(x, 5))
     elif x['chances0'] < 20:
         t = '%s position était déjà perdue, et %s l’aggrave encore.' % ('Ta' if moi else 'Sa', suite_adverse(x, 1) or 'ce coup')
+    elif x['perte'] < 2 and x['etiquette'] in FAUTES:
+        return {'texte': regard + 'le trouve presque aussi bon que %s.' % mieux, 'type': genre}
     else:
         t = 'Après %s, %s chances de gagner tombent de %d %% à %d %%.' % (
             suite_adverse(x, 1) or 'ce coup', 'tes' if moi else 'ses', round(x['chances0']), round(x['chances1']))
 
     if mieux and genre not in ('capture_ratee', 'mat_rate', 'gain_rate') and x['meilleur_uci'] != x['uci']:
-        t += (' %s%s était plus précis.' if x['etiquette'] == 'imprecision' else ' Il fallait jouer %s%s.') % (mieux, raison(d, k, perdue))
+        pourquoi = raison(d, k, perdue)
+        t += ' Il fallait jouer %s%s.' % (mieux, pourquoi) if x['etiquette'] in FAUTES[1:] else ' %s%s était plus précis.' % (mieux, pourquoi and pourquoi + ',')
     return {'texte': t, 'type': genre}
 
 

@@ -1,11 +1,14 @@
 """Les étiquettes, la précision et les explications, à partir d'une vraie analyse de Stockfish déjà enregistrée."""
+import collections
+import itertools
 import math
+import random
 import unittest
 
-from src import analyse, chesscom, explications
+from src import analyse, chesscom, explications, moteur
 from src.echecs import Position
 
-from .outils import LIVRE, fiche, opera
+from .outils import LIVRE, FauxChessCom, fiche, opera
 
 MAUVAISES = ('imprecision', 'erreur', 'manque', 'gaffe')
 
@@ -33,14 +36,12 @@ class Etiquettes(unittest.TestCase):
         self.assertTrue(analyse.coute(dict(coup, apres={'t': 'mate', 'v': 3})))
         self.assertTrue(analyse.coute(next(x for x in self.d['coups'] if x['san'] == 'b5')))      # laisse prendre un pion
 
-    def test_une_grosse_perte_sans_materiel_reste_une_erreur(self):
+    def test_une_grosse_perte_est_une_gaffe(self):
         coup = next(x for x in self.d['coups'] if x['san'] == 'c6')
-        coup.update(meilleur='a6', meilleur_uci='a7a6', avant={'t': 'cp', 'v': 0}, apres={'t': 'cp', 'v': 900}, reponse=[], reponse_uci=[])
-        analyse.etiqueter(self.d, LIVRE)
-        self.assertEqual(coup['etiquette'], 'erreur')
-        coup['apres'] = {'t': 'mate', 'v': 4}
-        analyse.etiqueter(self.d, LIVRE)
-        self.assertEqual(coup['etiquette'], 'gaffe')
+        for apres in ({'t': 'cp', 'v': 900}, {'t': 'mate', 'v': 4}):
+            coup.update(meilleur='a6', meilleur_uci='a7a6', avant={'t': 'cp', 'v': 0}, apres=apres, reponse=[], reponse_uci=[])
+            analyse.etiqueter(self.d, LIVRE)
+            self.assertEqual(coup['etiquette'], 'gaffe')
 
 
 def valeur(v):
@@ -64,8 +65,90 @@ def etiquettes(*joues, elo=549):
     return [x['etiquette'] for x in coups]
 
 
+class LesRegards(unittest.TestCase):
+    """Les étiquettes viennent de plusieurs recherches légères, comme celle de l'aperçu de chess.com. L'évaluation profonde, elle, sert aux explications et à la précision."""
+
+    def test_une_analyse_les_demande_en_premier(self):
+        partie = FauxChessCom().ajouter(1, 0, coups='1.e4 e5 2.Qh5 Nc6 3.Bc4 Nf6 4.Qxf7#')
+        travail = analyse.analyser(partie, 'Joueur', LIVRE)
+        demandes, _ = next(travail)
+        parcours = demandes[:len(analyse.REGARDS)]
+        for p, (limite, variantes, sens) in zip(parcours, analyse.REGARDS):
+            self.assertIsInstance(p, moteur.Parcours)
+            self.assertEqual((p.limite, p.variantes), (limite, variantes))
+            self.assertEqual([len(coups) for coups in p.positions], [0, 1, 2, 3, 4, 5, 6][::sens])      # la dernière position est un mat : rien à chercher
+        self.assertEqual([(len(coups), noeuds, variantes) for coups, noeuds, variantes in demandes[len(parcours):]], [(k, 60000, 2) for k in range(7)])
+
+        def suites(k):      # Stockfish aurait toujours joué autre chose, et chaque position vaut 10 centipions de plus que la précédente
+            return [{'t': 'cp', 'v': 10 * k, 'pv': ['a2a3', 'a7a6'][k % 2:][:1]}, {'t': 'cp', 'v': 0, 'pv': ['h2h3', 'h7h6'][k % 2:][:1]}]
+        with self.assertRaises(StopIteration) as fin:
+            travail.send([[suites(len(coups)) for coups in p.positions] for p in parcours] + [suites(k) for k in range(7)])
+            travail.send([])
+            travail.send([])
+        for k, x in enumerate(fin.exception.value['coups']):
+            self.assertEqual(len(x['regards']), len(analyse.REGARDS))
+            for vu in x['regards']:
+                self.assertEqual((vu['avant']['v'], vu['second']['v'], vu['meilleur_uci']), (10 * k, 0, ['a2a3', 'a7a6'][k % 2]))
+                self.assertEqual((vu['apres']['t'], vu['apres']['v']), ('cp', 10 * (k + 1)) if k < 6 else ('mate', 0))
+
+    def test_l_avancement_compte_un_regard_pour_plusieurs_positions(self):
+        vu = []
+        travail = analyse.analyser(FauxChessCom().ajouter(1, 0), 'mazidani', LIVRE, lambda fait, total: vu.append((fait, total)))
+        demandes, avancer = next(travail)
+        for demande in demandes:
+            avancer(demande)
+        faits = [0] + [fait for fait, _ in vu]
+        pas = [b - a for a, b in zip(faits, faits[1:])]
+        self.assertEqual(len(pas), len(demandes))
+        regard, position = pas[0], pas[len(analyse.REGARDS)]
+        self.assertTrue(0 < position <= regard)
+        self.assertEqual(pas, [regard] * len(analyse.REGARDS) + [position] * (len(demandes) - len(analyse.REGARDS)))
+        self.assertLess(faits[-1], vu[-1][1])      # il reste les coups douteux à vérifier
+
+    def test_ils_votent_a_la_place_de_l_evaluation(self):
+        d = opera()
+        analyse.etiqueter(d, LIVRE)
+        coup = next(x for x in d['coups'] if x['san'] == 'c6')
+        for x in d['coups']:
+            x['regards'] = [{c: x[c] for c in ('avant', 'apres', 'second', 'meilleur_uci')} for _ in range(4)]
+        avant = [x['etiquette'] for x in d['coups']]
+        analyse.etiqueter(d, LIVRE)
+        self.assertEqual([x['etiquette'] for x in d['coups']], avant)      # tous d'accord avec elle
+        for vu in coup['regards']:
+            vu.update(meilleur_uci='a7a6', avant={'t': 'cp', 'v': 0}, apres={'t': 'cp', 'v': 900})
+        analyse.etiqueter(d, LIVRE)
+        self.assertEqual(coup['etiquette'], 'gaffe')
+        self.assertLess(coup['perte'], 20)      # ce que le coup coûte vraiment ne change pas
+
+    def test_les_nombres_suivent_la_moyenne_des_regards(self):
+        """Donner à chacun l'étiquette la plus votée les pencherait tous du même côté."""
+        hesitant, sur = collections.Counter(meilleur=3, tres_bien=1), collections.Counter(bon=4)
+        self.assertEqual(collections.Counter(analyse.repartir([hesitant] * 4, ['meilleur'] * 4)), {'meilleur': 3, 'tres_bien': 1})
+        self.assertEqual(analyse.repartir([hesitant, sur, hesitant], ['meilleur', 'bon', 'meilleur']), ['meilleur', 'bon', 'meilleur'])
+        self.assertEqual(analyse.repartir([], []), [])
+        hasard, sans_voix, coups = random.Random(1), 0, 0
+        for _ in range(200):
+            votes = [collections.Counter(hasard.choices(analyse.ETIQUETTES[4:9], (6, 5, 3, 2, 1), k=6)) for _ in range(hasard.randrange(1, 40))]
+            donnees = analyse.repartir(votes, [max(v, key=v.get) for v in votes])
+            for e, n in sum(votes, collections.Counter()).items():
+                self.assertLess(abs(donnees.count(e) - n / 6), 1)      # à l'arrondi près
+            sans_voix += sum(not v[e] for v, e in zip(votes, donnees))
+            coups += len(votes)
+        self.assertLess(sans_voix / coups, .005)      # presque toujours, au moins un regard a donné cette étiquette au coup
+
+    def test_la_recherche_profonde_choisit_les_coups(self):
+        """Les regards comptent une erreur sur deux coups qui se ressemblent : elle va à celui que la recherche profonde juge le plus mal."""
+        doute = collections.Counter(bon=3, erreur=3)
+        self.assertEqual(analyse.repartir([doute, doute], ['bon', 'gaffe']), ['bon', 'erreur'])
+        self.assertEqual(analyse.repartir([doute, doute], ['imprecision', 'tres_bien']), ['erreur', 'bon'])
+        self.assertEqual(analyse.repartir([collections.Counter(bon=6), collections.Counter(erreur=6)], ['gaffe', 'bon']), ['bon', 'erreur'])      # mais pas contre tous les regards
+
+
+DEPART = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+
+
 class CommeChessCom(unittest.TestCase):
-    """Des positions de vraies parties dont chess.com a donné l'étiquette. Évaluations de Stockfish 19."""
+    """Des positions de vraies parties, étiquetées comme dans l'aperçu que chess.com montre en fin de partie. Les seuils viennent de 421 aperçus de 260 parties."""
     FINALE = '3R4/5ppk/7p/2N5/K7/p1r2P2/P5PP/b7 w - - 2 37', 'Kb4', -5, -6, -156, 'Rd1', ['c3c2', 'g2g4', 'a1f6', 'd8d7', 'c2a2']
 
     def test_seul_le_premier_choix_est_le_meilleur(self):
@@ -73,46 +156,61 @@ class CommeChessCom(unittest.TestCase):
         self.assertEqual(etiquettes((depart, 'R6f3', 40, 40, 40)), ['meilleur'])
         self.assertEqual(etiquettes((depart, 'R6f3', 40, 40, 40, 'R6f2')), ['tres_bien'])      # aussi bon, mais ce n'est pas le premier choix
 
-    def test_la_courbe_est_douce_chez_un_debutant(self):
-        self.assertEqual(etiquettes(('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', 'b3', 35, 30, -24, 'e4')), ['imprecision'])
-        self.assertEqual(etiquettes(('r1b2rk1/ppp2ppp/2n5/8/8/2N5/PPP2PPP/R1B2RK1 b - - 0 1', 'a6', 87, 80, 42, 'Bf5')), ['bon'])
+    def test_ce_que_coute_le_coup(self):
+        """0,02, 0,05, 0,10 et 0,20 point attendu : les seuils que publie chess.com."""
+        for apres, attendue in ((0, 'tres_bien'), (-30, 'tres_bien'), (-40, 'bon'), (-80, 'bon'), (-100, 'imprecision'), (-170, 'imprecision'), (-190, 'erreur'), (-370, 'erreur'), (-390, 'gaffe')):
+            with self.subTest(apres=apres):
+                self.assertEqual(etiquettes((DEPART, 'b3', 0, 0, apres, 'e4')), [attendue])
+
+    def test_un_meme_avantage_pese_plus_chez_un_fort_joueur(self):
+        self.assertEqual([etiquettes((DEPART, 'b3', 0, 0, -80, 'e4'), elo=elo)[0] for elo in (500, 1500, 2800)], ['bon', 'imprecision', 'erreur'])
+
+    def test_un_enorme_avantage_compte_encore(self):
+        self.assertEqual(etiquettes((DEPART, 'b3', 2500, 2400, 2300, 'e4')), ['tres_bien'])
+        self.assertEqual(etiquettes((DEPART, 'b3', 2500, 2400, 1500, 'e4')), ['bon'])
 
     def test_un_coup_force_est_mis_a_part(self):
         self.assertEqual(etiquettes(('7k/8/8/8/8/8/6q1/7K w - - 0 1', 'Kxg2', 0, 0, 0)), ['force'])
 
-    def test_un_mat_garde_a_la_meme_distance_est_tres_bien(self):
-        self.assertEqual(etiquettes(('2q5/6p1/7p/2k5/K7/5P2/6PP/8 b - - 14 58', 'Kc4', 'M4', 'M4', 'M3', 'Qb7')), ['tres_bien'])
-        self.assertEqual(etiquettes(('1q6/6p1/7p/8/8/2k2P2/K5PP/8 w - - 19 61', 'Ka1', 'M-1', 'M-1', 'M-1', 'g3')), ['tres_bien'])
-        self.assertEqual(etiquettes(('2q5/6p1/7p/2k5/K7/5P2/6PP/8 b - - 14 58', 'Kc4', 'M4', 'M4', 'M3')), ['meilleur'])      # le premier choix de Stockfish
+    def test_un_mat_garde_a_la_meme_distance_vaut_le_premier_choix(self):
+        self.assertEqual(etiquettes(('2q5/6p1/7p/2k5/K7/5P2/6PP/8 b - - 14 58', 'Kc4', 'M4', 'M4', 'M3', 'Qb7')), ['meilleur'])
+        self.assertEqual(etiquettes(('1q6/6p1/7p/8/8/2k2P2/K5PP/8 w - - 19 61', 'Ka1', 'M-1', 'M-1', 'M-1', 'g3')), ['meilleur'])
 
-    def test_un_mat_plus_lent_ou_subi_plus_vite_est_bon(self):
+    def test_un_mat_plus_lent_ou_subi_plus_vite(self):
         self.assertEqual(etiquettes(('8/5Rpk/2K4p/8/8/5P2/q5PP/1r6 b - - 3 44', 'Qxf7', 'M4', 'M6', 'M5', 'Rc1+')), ['bon'])
-        self.assertEqual(etiquettes(('8/5qpk/3K3p/8/8/5P2/6PP/4r3 w - - 2 46', 'Kc6', 'M-5', 'M-4', 'M-4', 'Kc5')), ['bon'])
+        subi = '8/5qpk/3K3p/8/8/5P2/6PP/4r3 w - - 2 46', 'Kc6', 'M-5', 'M-4'
+        self.assertEqual(etiquettes((*subi, 'M-4', 'Kc5')), ['tres_bien'])      # un coup plus tôt
+        self.assertEqual(etiquettes((*subi, 'M-3', 'Kc5')), ['bon'])
 
     def test_un_mat_tout_proche_laisse_passer_est_manque(self):
         self.assertEqual(etiquettes(('4Q3/8/8/6k1/4Q3/7P/7P/6K1 w - - 3 62', 'Qf3', 'M1', 'M2', 'M2', 'Q8g6#')), ['manque'])
         self.assertEqual(etiquettes(('4Q3/8/7k/8/8/5Q1P/7P/6K1 w - - 5 63', 'Qg8', 'M2', 'M2', 0, 'Qg4')), ['manque'])
-        self.assertEqual(etiquettes(('4Q3/8/7k/8/8/5Q1P/7P/6K1 w - - 5 63', 'Qg8', 'M6', 'M6', 1100, 'Qg4')), ['bon'])      # le mat était encore loin
+        self.assertEqual(etiquettes(('4Q3/8/7k/8/8/5Q1P/7P/6K1 w - - 5 63', 'Qg8', 'M6', 'M6', 1100, 'Qg4')), ['imprecision'])      # le mat était encore loin
 
     def test_dans_une_position_perdue(self):
-        partie = 'rn3rk1/3b1ppp/5b2/2q5/p1Pp4/1Q3P2/PB1P2PP/2KR1BNR w - - 0 19', 'Qb7', -500, -942
-        self.assertEqual(etiquettes((*partie, -955, 'Qa3', ['d7c6', 'b7a8', 'c6a8'])), ['erreur'])      # la dame y passe : perdu, mais une erreur quand même
-        self.assertEqual(etiquettes((*partie, -540, 'Qa3')), ['tres_bien'])
-        self.assertEqual(etiquettes((*partie, 'M-2', 'Qa3')), ['erreur'])
-        self.assertEqual(etiquettes((*partie[:2], -1250, -1300, -1400, 'Qa3')), ['erreur'])
-        self.assertEqual(etiquettes((*partie[:2], -1600, -1650, -1800, 'Qa3')), ['tres_bien'])      # tout est déjà perdu
-        self.assertEqual(etiquettes((*partie[:2], -1175, -1280, 'M-7', 'Qa3')), ['bon'])
+        """Presque plus rien à perdre sur la courbe, mais un coup qui coûte encore deux pions est une erreur."""
+        partie = 'rn3rk1/3b1ppp/5b2/2q5/p1Pp4/1Q3P2/PB1P2PP/2KR1BNR w - - 0 19', 'Qb7'
+        for avant, apres, attendue in ((-900, -950, 'tres_bien'), (-900, -1050, 'bon'), (-900, -1110, 'erreur'), (-500, -540, 'tres_bien'), (-2100, -2400, 'tres_bien'), (-500, 'M-2', 'gaffe'), (-1175, 'M-7', 'imprecision')):
+            with self.subTest(avant=avant, apres=apres):
+                self.assertEqual(etiquettes((*partie, avant, -3000, apres, 'Qa3')), [attendue])
 
-    def test_punir_l_erreur_qui_change_la_partie_est_excellent(self):
-        punition = '3R4/5ppk/7p/2N5/1K6/p1r2P2/P5PP/b7 b - - 3 37', 'Rc2', 156, 23, 177
-        self.assertEqual(etiquettes(self.FINALE, punition), ['erreur', 'excellent'])
+    def test_punir_une_grosse_erreur_est_excellent(self):
+        punition = '3R4/5ppk/7p/2N5/1K6/p1r2P2/P5PP/b7 b - - 3 37', 'Rc2', 300, 280, 310
+        self.assertEqual(etiquettes((*self.FINALE[:4], -300, *self.FINALE[5:]), punition), ['erreur', 'excellent'])
         self.assertEqual(etiquettes((*self.FINALE[:4], -20, *self.FINALE[5:]), punition), ['tres_bien', 'meilleur'])      # sans erreur à punir
-        self.assertEqual(etiquettes((*self.FINALE[:2], -156, -160, -400, *self.FINALE[5:]), (*punition[:2], 400, 380, 400)), ['erreur', 'excellent'])      # il gagnait déjà
+
+    def test_le_seul_bon_coup_est_excellent(self):
+        self.assertEqual(etiquettes((DEPART, 'e4', 50, -200, 50)), ['excellent'])
+        self.assertEqual(etiquettes((DEPART, 'e4', 50, 0, 50)), ['meilleur'])      # un autre coup allait presque aussi bien
+        self.assertEqual(etiquettes((DEPART, 'e4', -400, -900, -400)), ['meilleur'])      # la position est perdue de toute façon
+        prise = 'rnbqkbnr/ppp1pppp/8/3p4/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2', 'exd5', 30, 0, 30
+        self.assertEqual(etiquettes(prise, ('rnbqkbnr/ppp1pppp/8/3P4/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2', 'Qxd5', -30, -400, -30))[1], 'meilleur')      # reprendre va de soi
 
     def test_ne_pas_punir_une_erreur_est_un_coup_manque(self):
-        gaffe = 'rn2r1k1/2qb1ppp/5b2/1pP5/p2p4/2PQ1P2/PB1P2PP/2KR1BNR b - - 0 17', 'b4', 460, 100, -60, 'dxc3', ['c3b4', 'b8a6', 'b4b5', 'a6c5']
-        self.assertEqual(etiquettes(gaffe, ('rn2r1k1/2qb1ppp/5b2/2P5/pp1p4/2PQ1P2/PB1P2PP/2KR1BNR w - - 0 18', 'Kb1', 60, 0, -140, 'cxb4'))[1], 'manque')
-        self.assertEqual(etiquettes(gaffe, ('rn2r1k1/2qb1ppp/5b2/2P5/pp1p4/2PQ1P2/PB1P2PP/2KR1BNR w - - 0 18', 'Kb1', 60, 0, -140, 'cxb4', ['d4c3', 'b2c1', 'c3d2']))[1], 'erreur')      # deux pions partent avec
+        gaffe = 'rn2r1k1/2qb1ppp/5b2/1pP5/p2p4/2PQ1P2/PB1P2PP/2KR1BNR b - - 0 17', 'b4', 460, 100, -60, 'dxc3'
+        suivant = 'rn2r1k1/2qb1ppp/5b2/2P5/pp1p4/2PQ1P2/PB1P2PP/2KR1BNR w - - 0 18', 'Kb1', 60, 0, -140, 'cxb4'
+        self.assertEqual(etiquettes(gaffe, suivant), ['gaffe', 'manque'])
+        self.assertEqual(etiquettes((*gaffe[:4], 440, 'dxc3'), suivant), ['tres_bien', 'erreur'])      # il n'y avait rien à punir
 
 
 class CoupsRares(unittest.TestCase):
@@ -198,6 +296,48 @@ class LaFiche(unittest.TestCase):
         d['coups'][k]['moi'] = False
         self.assertEqual(explications.expliquer(d, k)['texte'], 'Le meilleur coup, juste au bon moment : tu viens de te tromper, et il en profite.')
 
+    def test_quand_l_evaluation_dement_l_etiquette(self):
+        """Les étiquettes viennent de regards rapides, et les phrases d'une recherche plus longue. Quand elles se contredisent, la phrase le dit."""
+        d = opera()
+        analyse.etiqueter(d, LIVRE)
+        k = next(k for k, x in enumerate(d['coups']) if x['san'] == 'Nc3')
+        coup = d['coups'][k]
+        egal, perdant = {'t': 'cp', 'v': 20}, {'t': 'cp', 'v': 250}
+
+        def phrase(etiquette, joue_mieux, apres):
+            coup.update(etiquette=etiquette, avant=egal, apres=apres, reponse=['b5'], reponse_uci=['b7b5'], suite=['a4'], seul_bon=False, chances0=51.8,
+                        meilleur='Nc3' if joue_mieux else 'a4', meilleur_uci='b1c3' if joue_mieux else 'a2a4')
+            coup['chances1'] = 100 - analyse.chances(apres)
+            coup['perte'] = 0 if joue_mieux else max(0, round(coup['chances0'] - coup['chances1'], 1))
+            d['coups'][k - 1]['perte'] = 0
+            return analyse.ligne(d, k)
+
+        for etiquette, dite in (('imprecision', 'une imprécision'), ('erreur', 'une erreur'), ('manque', 'une occasion manquée'), ('gaffe', 'une gaffe')):
+            with self.subTest(etiquette=etiquette):
+                c = phrase(etiquette, True, egal)
+                self.assertEqual(c['x'], 'Au premier regard, %s. En cherchant plus longtemps, Stockfish ne trouve pas mieux.' % dite)
+                self.assertNotIn('b', c)
+        self.assertEqual(phrase('erreur', False, {'t': 'cp', 'v': -15})['x'], 'Au premier regard, une erreur. En cherchant plus longtemps, Stockfish le trouve presque aussi bon que a4.')
+        self.assertIn('Il fallait jouer a4', phrase('erreur', False, perdant)['x'])
+        self.assertEqual(phrase('bon', True, egal)['x'], 'Correct. En cherchant plus longtemps, Stockfish en fait même son premier choix.')
+        self.assertEqual(phrase('tres_bien', True, egal)['x'], 'Très bien. En cherchant plus longtemps, Stockfish en fait même son premier choix.')
+        self.assertEqual(phrase('excellent', True, egal)['x'], 'Un très bon coup, au bon moment.')
+        for etiquette in ('excellent', 'meilleur', 'tres_bien', 'bon'):
+            with self.subTest(etiquette=etiquette):
+                c = phrase(etiquette, False, perdant)
+                self.assertTrue(c['x'].startswith('Un bon coup au premier regard, moins bon quand Stockfish cherche plus longtemps. '), c['x'])
+                self.assertIn('a4 était plus précis.', c['x'])
+                self.assertEqual(c['bs'], 'a4')
+                self.assertNotIn('k', c)      # ce n'est pas une faute à compter
+        self.assertNotIn('b', phrase('excellent', False, {'t': 'cp', 'v': -15}))      # à si peu près, pas de « meilleur coup » à côté
+
+    def test_un_mat_plus_lent_se_dit(self):
+        d = opera()
+        analyse.etiqueter(d, LIVRE)
+        k = next(k for k, x in enumerate(d['coups']) if x['san'] == 'Bxd7+')
+        d['coups'][k].update(san='h3', uci='h2h3', etiquette='manque', avant={'t': 'mate', 'v': 3}, apres={'t': 'mate', 'v': -4}, meilleur='Bxd7+', meilleur_uci='b5d7', suite=['Bxd7+'], perte=0)
+        self.assertEqual(analyse.ligne(d, k)['x'], 'Tu gardes un mat, mais plus lent : Fxd7+ matait en 3.')
+
     def test_un_mat_en_un_rate_est_montre_meme_si_le_mat_tient_encore(self):
         d = opera()
         d['coups'][-1].update(san='Rd7', uci='d1d7', apres={'t': 'mate', 'v': -2}, reponse=['Nxd7'], reponse_uci=['b8d7'])
@@ -209,7 +349,7 @@ class LaFiche(unittest.TestCase):
         """« Tes chances de gagner tombent de 6 % à 4 % » n'apprendrait rien."""
         d = opera()
         k = next(k for k, x in enumerate(d['coups']) if x['san'] == 'c6')
-        d['coups'][k].update(meilleur='a6', meilleur_uci='a7a6', suite=['a6'], avant={'t': 'cp', 'v': -650}, apres={'t': 'cp', 'v': 800}, chances0=8.4, chances1=5, reponse=['a4'], reponse_uci=['a2a4'])
+        d['coups'][k].update(meilleur='a6', meilleur_uci='a7a6', suite=['a6'], avant={'t': 'cp', 'v': -650}, apres={'t': 'cp', 'v': 950}, chances0=8.4, chances1=2.9, reponse=['a4'], reponse_uci=['a2a4'])
         analyse.etiqueter(d, LIVRE)
         self.assertEqual(d['coups'][k]['etiquette'], 'erreur')
         self.assertEqual(explications.expliquer(d, k)['texte'], 'Sa position était déjà perdue, et 9.a4 l’aggrave encore. Il fallait jouer a6.')
