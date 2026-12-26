@@ -37,8 +37,8 @@ def points(e, raideur):
 
 def raideur_de(elo):
     """chess.com adapte cette courbe au niveau du joueur, sans la publier : plus il est fort, plus un même avantage pèse.
-    Réglée sur le tableau officiel d'une partie entre un 1169 et un 2900, puis adoucie sous 1500 Elo."""
-    return .005 + .002 * max(0, min(1, ((elo or 1000) - 500) / 1000))
+    Réglée sur 453 coups qu'il a étiquetés autour de 550 Elo (c'est alors celle de « chances ») et sur le tableau d'une partie entre un 1169 et un 2900."""
+    return .0037 + .0033 * max(0, min(1, ((elo or 1000) - 1000) / 2000))
 
 
 def points_perdus(x, raideur):
@@ -124,8 +124,7 @@ def en_san(p, ucis, n=8):
 
 # ---------------------------------------------------------------- étiquettes
 def etiqueter(d, livre):
-    """Règles publiées par chess.com, en points attendus perdus : meilleur 0, très bien 0,02, bon 0,05, imprécision 0,10, erreur 0,20, gaffe au-delà.
-    Une gaffe perd aussi du matériel ou permet un mat. « Manqué » : l'adversaire se trompe, la position est gagnante, et le coup laisse passer sa chance."""
+    """Donne son étiquette à chaque coup, comme chess.com : d'abord ce qu'il coûte, puis les coups rares qui méritent mieux (ou un regard de plus)."""
     coups = d['coups']
     sans = [x['san'] for x in coups]
     theorie, d['nom'] = livre.longueur(d['ouverture'], sans), livre.nom(sans)
@@ -136,41 +135,62 @@ def etiqueter(d, livre):
         premier = x['uci'] == x['meilleur_uci']
         elo = d['elo' if x['moi'] else 'elo_lui'] or 1000
         r = raideur_de(elo)
-        w0, w1, perdus = points(x['avant'], r), 1 - points(x['apres'], r), points_perdus(x, r)
-        cadeau = points_perdus(prec, r) if prec else 0
         if premier:
             x['perte'] = 0      # le premier choix de Stockfish n'est jamais une faute
         x['seul'] = len(p.legaux()) == 1
-
         if k < theorie:
-            e = 'theorique'
-        elif perdus >= .05 and cadeau >= .08 and w0 >= .7 and .35 <= w1 < .85:
-            e = 'manque'
-        elif perdus >= .2:
-            e = 'gaffe' if coute(x) else 'erreur'
-        elif perdus >= .1:
-            e = 'erreur'
-        elif perdus >= .05:
-            e = 'imprecision'
-        elif perdus >= .02:
-            e = 'bon'
-        elif perdus > .001:
-            e = 'tres_bien'
-        else:
-            e = 'meilleur'
+            x['etiquette'] = 'theorique'
+            continue
 
+        e = 'meilleur' if premier else face_au_mat(x, r) or selon_la_perte(x, prec, r)
+        w0, w1, cadeau = points(x['avant'], r), 1 - points(x['apres'], r), points_perdus(prec, r) if prec else 0
         prise = p.cases[coup[1]] != '.'
         reprise = bool(prec and prise and prec['uci'][2:4] == x['uci'][2:4] and 'x' in prec['san'])
         autre = x['second'] if premier else x['avant']      # ce que valait la position sans ce coup
-        if e in ('meilleur', 'tres_bien') and autre:
+        if e in ('meilleur', 'tres_bien') and autre and not x['seul']:
             sans_lui = points(autre, r)
+            x['seul_bon'] = w0 - sans_lui >= .3 and w0 > .1
+            punition = cadeau >= .1 and prec['etiquette'] != 'manque' and w0 - cadeau <= .6 and w1 >= .4      # l'erreur d'en face a changé la partie
             if w1 >= .45 and not deja_gagne(sans_lui, w0) and sacrifice(p, coup, 1 if elo < DEBUTANT else 2):
                 e = 'brillant'
-            elif premier and not reprise and w0 - sans_lui >= .2 and w0 > .1:
+            elif premier and not reprise and (x['seul_bon'] or punition):
                 e = 'excellent'
         elif e in ('bon', 'imprecision') and not reprise and w1 >= .3 and delicat(coups, k, r):
             e = 'delicat'
         x['etiquette'] = e
+
+
+def selon_la_perte(x, prec, raideur):
+    """Les règles que publie chess.com, en points attendus perdus : très bien sous 0,02, bon sous 0,05, imprécision sous 0,10, erreur sous 0,20, gaffe au-delà.
+    Une gaffe perd aussi du matériel ou permet un mat. « Manqué » : l'adversaire vient de se tromper, et le coup laisse passer cette chance sans perdre de pièce.
+    Seul le premier choix de Stockfish est « meilleur » : un coup aussi bon est « très bien »."""
+    perdus, cadeau = points_perdus(x, raideur), points_perdus(prec, raideur) if prec else 0
+    avant, apres = x['avant'], x['apres']
+    if avant['t'] != apres['t']:
+        perdus = max(perdus, .02)      # un mat apparaît ou disparaît : au mieux, un bon coup
+    if perdus >= .1 and cadeau >= .08 and bilan_materiel(x['fen'], [x['uci']] + x['reponse_uci'][:3], x['blancs'], 4) > -3:
+        return 'manque'
+    if perdus >= .2:
+        return 'gaffe' if coute(x) else 'erreur'
+    if perdus >= .1:
+        return 'erreur'
+    if avant['t'] == apres['t'] == 'cp' and -1000 <= avant['v'] <= -200 and avant['v'] + apres['v'] >= 100:
+        return 'erreur'      # déjà perdu ou presque, et le coup coûte encore l'équivalent d'un pion
+    return 'imprecision' if perdus >= .05 else 'bon' if perdus >= .02 else 'tres_bien'
+
+
+def face_au_mat(x, raideur):
+    """L'étiquette quand un mat forcé est en vue, ou None. C'est la distance du mat qui compte alors : la tenir est le meilleur coup, même s'il y en a d'autres,
+    mater plus lentement ou être maté plus vite reste très bien. Laisser filer un mat en 3 ou moins est manqué, le permettre dans une position perdue est une erreur."""
+    avant, apres = (e['v'] if e['t'] == 'mate' else None for e in (x['avant'], x['apres']))      # positif : le camp au trait mate, 0 : il est mat
+    if avant and apres is not None and (apres <= 0 if avant > 0 else apres > 0):      # le même camp mate, avant comme après
+        tenu = -apres < avant if avant > 0 else apres >= -avant
+        return 'meilleur' if tenu else 'manque' if avant == 1 else 'tres_bien'
+    if avant and 0 < avant <= 3:
+        return 'manque'
+    if avant is None and apres and 0 < apres <= 3 and points(x['avant'], raideur) < .2:
+        return 'erreur'
+    return None
 
 
 def coute(x):
@@ -181,8 +201,8 @@ def coute(x):
 
 
 def deja_gagne(sans_lui, avec_lui):
-    """La partie était-elle gagnée même sans ce coup ? Dès 0,96 point attendu, oui, sauf si le coup réduit encore de moitié ce qui restait à craindre."""
-    return sans_lui >= .985 or sans_lui >= .96 and 1 - avec_lui > (1 - sans_lui) / 2
+    """La partie était-elle gagnée même sans ce coup ? Dès 0,91 point attendu, oui, sauf si le coup réduit encore de moitié ce qui restait à craindre."""
+    return sans_lui >= .955 or sans_lui >= .91 and 1 - avec_lui > (1 - sans_lui) / 2
 
 
 def sacrifice(p, coup, cout=2):
