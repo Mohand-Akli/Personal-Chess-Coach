@@ -133,12 +133,13 @@ export const patience = () => telephone() ? 'Compte de cinq à vingt minutes, se
   : `Compte quelques minutes. ${!navigateur() ? 'Tu peux continuer à naviguer pendant ce temps.'
     : matchMedia('(pointer: coarse)').matches ? 'Garde le coach à l’écran, sinon ton appareil le met en pause.' : 'Garde cette fenêtre ouverte.'}`;
 
-// Quand trop peu de parties sont analysées dans une cadence : le bouton pour en analyser vingt d'un coup.
+// Quand trop peu de parties sont analysées dans une cadence, ou qu'elles l'ont été avec d'anciennes règles : le bouton pour en analyser vingt d'un coup.
 export function proposerAnalyses(cadence, d) {
-  if (d.n >= 10 || !d.a_analyser || !S.etat.stockfish) return '';
-  const deja = d.n ? `Stockfish n’a analysé que ${pluriel(d.n, 'partie')} ici : les chiffres seront plus sûrs avec une vingtaine.`
+  if (!d.a_analyser || d.n >= 10 && !d.a_refaire || !S.etat.stockfish) return '';
+  const deja = d.a_refaire ? `Le coach suit maintenant de plus près les étiquettes de chess.com. ${d.a_refaire > 1 ? `${d.a_refaire} parties ont été notées` : 'Une partie a été notée'} avant ce changement.`
+    : d.n ? `Stockfish n’a analysé que ${pluriel(d.n, 'partie')} ici : les chiffres seront plus sûrs avec une vingtaine.`
     : `Stockfish n’a encore analysé aucune de tes ${parties(cadence)}.`;
-  return `<div class="boite"><h2>${d.n ? 'Encore peu de parties analysées' : 'Rien d’analysé pour l’instant'}</h2>
+  return `<div class="boite"><h2>${d.a_refaire ? 'Des étiquettes plus justes' : d.n ? 'Encore peu de parties analysées' : 'Rien d’analysé pour l’instant'}</h2>
     <p>${deja} ${patience()}</p>
     <div>${boutonAnalyses(cadence, d.a_analyser > 1 ? `mes ${d.a_analyser} dernières ${parties(cadence)}` : 'ma dernière partie')}</div></div>`;
 }

@@ -421,6 +421,23 @@ class FileDAnalyses(AvecUnCoach):
         self.assertEqual(self.coach.etat()['disc']['blitz']['n'], 2)
         self.assertTrue(lire(os.path.join(self.dossier, 'joueurs', 'joueur', 'parties', '4.json'))['m'])
 
+    def test_une_partie_notee_avec_d_anciennes_regles_se_refait(self):
+        self.feu_vert.set()
+        self.coach.demander(['4', '3'])
+        attendre(lambda: not self.coach.occupe)
+        self.assertEqual(self.coach.dernieres(), ['2', '1'])
+        self.coach.parties['4']['regles'] -= 1
+        del self.coach.parties['3']['regles']      # les toutes premières versions ne notaient pas le numéro de leurs règles
+        e = self.coach.etat()
+        self.assertEqual([p['id'] for p in e['liste'] if p.get('vieille')], ['4', '3'])
+        self.assertEqual((e['disc']['blitz']['a_analyser'], e['disc']['blitz']['a_refaire'], e['disc']['blitz']['n']), (4, 2, 2))      # elles comptent encore en attendant
+        self.coach.demander(['4', '3'])
+        attendre(lambda: not self.coach.occupe)
+        e = self.coach.etat()
+        self.assertEqual(self.commencees, ['4', '3'] * 2)
+        self.assertEqual((e['disc']['blitz']['a_analyser'], e['disc']['blitz']['a_refaire'], e['disc']['blitz']['n']), (2, 0, 2))
+        self.assertFalse(any(p.get('vieille') for p in e['liste']))
+
     def test_l_avancement_est_signale_a_l_application(self):
         signaux = []
         self.coach.signaler = lambda faites, restantes: signaux.append((faites, restantes))

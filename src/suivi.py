@@ -292,7 +292,7 @@ class Coach:
             for i in ids:
                 if i not in lignes:
                     raise Refus('Cette partie est introuvable.')
-                if i not in self.file and i not in self.parties and not trop_courte(lignes[i]):
+                if i not in self.file and not self._a_jour(i) and not trop_courte(lignes[i]):
                     self.file.append(i)
             if self.file and not self.occupe:
                 self.occupe, self.tache = True, {'faites': 0}
@@ -300,9 +300,13 @@ class Coach:
         return self.avancement()
 
     def dernieres(self, cadence=None, nombre=20):
-        """Tes dernières parties classées pas encore analysées, de la plus récente à la plus ancienne."""
+        """Tes dernières parties classées pas encore analysées, ou à refaire, de la plus récente à la plus ancienne."""
         voulues = [h for h in reversed(self.historique) if h['compte'] and cadence in (None, h['cadence']) and not trop_courte(h) and h['id'] not in self.ratees][:nombre]
-        return [h['id'] for h in voulues if h['id'] not in self.parties]
+        return [h['id'] for h in voulues if not self._a_jour(h['id'])]
+
+    def _a_jour(self, i):
+        """Cette partie est-elle analysée, et avec les règles d'aujourd'hui ?"""
+        return i in self.parties and self.parties[i].get('regles') == analyse.REGLES
 
     def arreter(self):
         """Vide la file et interrompt l'analyse en cours."""
@@ -369,7 +373,8 @@ class Coach:
                 niveau = stats.niveau(self.historique, c, etapes)
                 if niveau:
                     bilan, score = stats.bilan(analysees, c), stats.score(self.historique, c)
-                    e['disc'][c] = dict(bilan or {'n': 0}, score=score, a_analyser=len(self.dernieres(c)), **niveau)
+                    a_analyser = self.dernieres(c)
+                    e['disc'][c] = dict(bilan or {'n': 0}, score=score, a_analyser=len(a_analyser), a_refaire=sum(i in self.parties for i in a_analyser), **niveau)
                     e['disc'][c]['controle'] = chesscom.cadence(niveau['controle'])
                     ecrits = self.ecrits.get('disc', {}).get(c)
                     e['conseils'][c] = dict(ecrits, main=True) if ecrits else conseils.conseils(bilan, score, c) if bilan else None
@@ -397,6 +402,8 @@ class Coach:
         p = self.parties.get(h['id'])
         if p:
             o.update(t=p.get('resume', ''), p=p['moi']['prec'])
+            if not self._a_jour(h['id']):
+                o['vieille'] = True
             if p.get('dec') is not None:
                 x = p['m'][p['dec']]
                 o.update(l=x['c'], s='%d%s%s' % (p['dec'] // 2 + 1, '...' if p['dec'] % 2 else '.', x['s']))

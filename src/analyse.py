@@ -15,6 +15,7 @@ from .explications import bilan_materiel, fr
 NULLES = ('agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient')
 # Dans l'ordre du tableau de chess.com : Brillant, Excellent, Délicat, Théorique, Meilleur, Très bien, Bon, Imprécision, Erreur, Manqué, Gaffe
 ETIQUETTES = ('brillant', 'excellent', 'delicat', 'theorique', 'meilleur', 'tres_bien', 'bon', 'imprecision', 'erreur', 'manque', 'gaffe')      # et « force »
+REGLES = 2      # à augmenter quand la façon de donner les étiquettes change : les parties analysées avant sont alors proposées à refaire
 FAUTE_GRAVE = 20      # points de chances de gagner perdus en un seul coup
 DEBUTANT = 1000       # sous cet Elo, chess.com est plus généreux : un fou contre deux pions compte déjà comme un sacrifice
 FINS = {'checkmated': 'par échec et mat', 'resigned': 'par abandon', 'timeout': 'au temps', 'abandoned': 'par abandon de partie',
@@ -368,7 +369,7 @@ def fiche(d, pseudo, compte=True, lecture=None, officiel=None):
                 'rub': rubriques(siens), 'nom': pseudo if mien else d['lui'], 'elo': d['elo'] if mien else d['elo_lui']}
 
     base = d['controle'].split('+')[0]
-    f = {'id': chesscom.identifiant(d), 'url': d['url'], 'fin': d['fin'], 'disc': chesscom.CADENCES[d['genre']],
+    f = {'regles': REGLES, 'id': chesscom.identifiant(d), 'url': d['url'], 'fin': d['fin'], 'disc': chesscom.CADENCES[d['genre']],
          'cadence': chesscom.cadence(d['controle']), 'base': int(base) if base.isdigit() else 0, 'compte': bool(compte and d['classee']), 'lu': bool(lecture),
          'moi': dict(camp('moi', True), c=d['moi'][0]), 'lui': camp('lui', False), 'off': bool(officiel), 'r': r,
          'comment': FINS.get(d['resultat_lui'] if r == 'V' else d['resultat'], ''), 'nom': d['nom'], 'm': lignes}
