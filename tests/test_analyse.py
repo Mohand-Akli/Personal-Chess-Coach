@@ -1,4 +1,5 @@
 """Les étiquettes, la précision et les explications, à partir d'une vraie analyse de Stockfish déjà enregistrée."""
+import math
 import unittest
 
 from src import analyse, chesscom, explications
@@ -79,13 +80,14 @@ class CommeChessCom(unittest.TestCase):
     def test_un_coup_force_est_mis_a_part(self):
         self.assertEqual(etiquettes(('7k/8/8/8/8/8/6q1/7K w - - 0 1', 'Kxg2', 0, 0, 0)), ['force'])
 
-    def test_un_mat_garde_a_la_meme_distance_reste_le_meilleur_coup(self):
-        self.assertEqual(etiquettes(('2q5/6p1/7p/2k5/K7/5P2/6PP/8 b - - 14 58', 'Kc4', 'M4', 'M4', 'M3', 'Qb7')), ['meilleur'])
-        self.assertEqual(etiquettes(('1q6/6p1/7p/8/8/2k2P2/K5PP/8 w - - 19 61', 'Ka1', 'M-1', 'M-1', 'M-1', 'g3')), ['meilleur'])
+    def test_un_mat_garde_a_la_meme_distance_est_tres_bien(self):
+        self.assertEqual(etiquettes(('2q5/6p1/7p/2k5/K7/5P2/6PP/8 b - - 14 58', 'Kc4', 'M4', 'M4', 'M3', 'Qb7')), ['tres_bien'])
+        self.assertEqual(etiquettes(('1q6/6p1/7p/8/8/2k2P2/K5PP/8 w - - 19 61', 'Ka1', 'M-1', 'M-1', 'M-1', 'g3')), ['tres_bien'])
+        self.assertEqual(etiquettes(('2q5/6p1/7p/2k5/K7/5P2/6PP/8 b - - 14 58', 'Kc4', 'M4', 'M4', 'M3')), ['meilleur'])      # le premier choix de Stockfish
 
-    def test_un_mat_plus_lent_ou_subi_plus_vite_reste_tres_bien(self):
-        self.assertEqual(etiquettes(('8/5Rpk/2K4p/8/8/5P2/q5PP/1r6 b - - 3 44', 'Qxf7', 'M4', 'M6', 'M5', 'Rc1+')), ['tres_bien'])
-        self.assertEqual(etiquettes(('8/5qpk/3K3p/8/8/5P2/6PP/4r3 w - - 2 46', 'Kc6', 'M-5', 'M-4', 'M-4', 'Kc5')), ['tres_bien'])
+    def test_un_mat_plus_lent_ou_subi_plus_vite_est_bon(self):
+        self.assertEqual(etiquettes(('8/5Rpk/2K4p/8/8/5P2/q5PP/1r6 b - - 3 44', 'Qxf7', 'M4', 'M6', 'M5', 'Rc1+')), ['bon'])
+        self.assertEqual(etiquettes(('8/5qpk/3K3p/8/8/5P2/6PP/4r3 w - - 2 46', 'Kc6', 'M-5', 'M-4', 'M-4', 'Kc5')), ['bon'])
 
     def test_un_mat_tout_proche_laisse_passer_est_manque(self):
         self.assertEqual(etiquettes(('4Q3/8/8/6k1/4Q3/7P/7P/6K1 w - - 3 62', 'Qf3', 'M1', 'M2', 'M2', 'Q8g6#')), ['manque'])
@@ -97,16 +99,20 @@ class CommeChessCom(unittest.TestCase):
         self.assertEqual(etiquettes((*partie, -955, 'Qa3', ['d7c6', 'b7a8', 'c6a8'])), ['erreur'])      # la dame y passe : perdu, mais une erreur quand même
         self.assertEqual(etiquettes((*partie, -540, 'Qa3')), ['tres_bien'])
         self.assertEqual(etiquettes((*partie, 'M-2', 'Qa3')), ['erreur'])
+        self.assertEqual(etiquettes((*partie[:2], -1250, -1300, -1400, 'Qa3')), ['erreur'])
+        self.assertEqual(etiquettes((*partie[:2], -1600, -1650, -1800, 'Qa3')), ['tres_bien'])      # tout est déjà perdu
         self.assertEqual(etiquettes((*partie[:2], -1175, -1280, 'M-7', 'Qa3')), ['bon'])
 
     def test_punir_l_erreur_qui_change_la_partie_est_excellent(self):
         punition = '3R4/5ppk/7p/2N5/1K6/p1r2P2/P5PP/b7 b - - 3 37', 'Rc2', 156, 23, 177
         self.assertEqual(etiquettes(self.FINALE, punition), ['erreur', 'excellent'])
         self.assertEqual(etiquettes((*self.FINALE[:4], -20, *self.FINALE[5:]), punition), ['tres_bien', 'meilleur'])      # sans erreur à punir
+        self.assertEqual(etiquettes((*self.FINALE[:2], -156, -160, -400, *self.FINALE[5:]), (*punition[:2], 400, 380, 400)), ['erreur', 'excellent'])      # il gagnait déjà
 
     def test_ne_pas_punir_une_erreur_est_un_coup_manque(self):
         gaffe = 'rn2r1k1/2qb1ppp/5b2/1pP5/p2p4/2PQ1P2/PB1P2PP/2KR1BNR b - - 0 17', 'b4', 460, 100, -60, 'dxc3', ['c3b4', 'b8a6', 'b4b5', 'a6c5']
         self.assertEqual(etiquettes(gaffe, ('rn2r1k1/2qb1ppp/5b2/2P5/pp1p4/2PQ1P2/PB1P2PP/2KR1BNR w - - 0 18', 'Kb1', 60, 0, -140, 'cxb4'))[1], 'manque')
+        self.assertEqual(etiquettes(gaffe, ('rn2r1k1/2qb1ppp/5b2/2P5/pp1p4/2PQ1P2/PB1P2PP/2KR1BNR w - - 0 18', 'Kb1', 60, 0, -140, 'cxb4', ['d4c3', 'b2c1', 'c3d2']))[1], 'erreur')      # deux pions partent avec
 
 
 class CoupsRares(unittest.TestCase):
@@ -144,6 +150,11 @@ class Precision(unittest.TestCase):
         notes = [analyse.exactitude([self.coup(0, perte)] * 20) for perte in (0, 50, 150, 400)]
         self.assertEqual(notes, sorted(notes, reverse=True))
         self.assertGreaterEqual(notes[-1], 0)
+
+    def test_la_precision_se_calcule_a_l_echelle_d_un_stockfish_complet(self):
+        self.assertEqual(analyse.grande_echelle({'t': 'cp', 'v': -352}), {'t': 'cp', 'v': -400})      # voir moteur.ECHELLES
+        self.assertEqual(analyse.grande_echelle({'t': 'mate', 'v': 3}), {'t': 'mate', 'v': 3})
+        self.assertEqual(analyse.exactitude([self.coup(0, 100)] * 20), round(100 - 198 * (1 - math.exp(-7 * (1 / (1 + math.exp(-.0016 * 108)) - .5))), 1))
 
     def test_un_coup_force_ne_compte_pas(self):
         self.assertIsNone(analyse.exactitude([dict(self.coup(0, 900), seul=True)]))

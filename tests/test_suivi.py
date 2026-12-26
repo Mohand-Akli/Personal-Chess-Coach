@@ -1,5 +1,6 @@
 """Le coach au quotidien : premier lancement, nouvelles parties, file d'analyses et pannes. chess.com et Stockfish sont remplacés."""
 import itertools
+import json
 import os
 import shutil
 import tempfile
@@ -8,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from src import analyse, chesscom, moteur
+from src import analyse, chesscom, demandes, moteur
 from src.suivi import Coach, Refus, lire
 
 from .outils import JOUR, LIVRE, FauxChessCom, opera
@@ -36,7 +37,6 @@ class AvecUnCoach(unittest.TestCase):
             self.client.ajouter(numero, maintenant - jours * JOUR)
         self.maintenant = maintenant
         self.coach = Coach(self.dossier, self.client)
-        self.coach.stockfish = 'stockfish'
         self.decalage, vraie = 0, time.time
         horloge = mock.patch('time.time', lambda: vraie() + self.decalage)
         horloge.start()
@@ -421,6 +421,20 @@ class FileDAnalyses(AvecUnCoach):
         self.assertEqual(self.coach.etat()['disc']['blitz']['n'], 2)
         self.assertTrue(lire(os.path.join(self.dossier, 'joueurs', 'joueur', 'parties', '4.json'))['m'])
 
+    def test_un_bon_coup_retrouve_est_garde_avec_les_donnees_du_joueur(self):
+        self.feu_vert.set()
+        self.coach.demander(['4'])
+        attendre(lambda: not self.coach.occupe)
+        for k in (3, 5, 3):
+            self.assertEqual(demandes.repondre(self.coach, '/api/trouve', json.dumps({'id': '4', 'k': k})), (200, {}))
+        for id, k in (('3', 3), ('4', 9999), ('4', -1), ('4', '3'), ('4', True), (None, 3)):      # pas analysée, ou aucun coup à cet endroit
+            with self.subTest(id=id, k=k):
+                self.assertEqual(demandes.repondre(self.coach, '/api/trouve', json.dumps({'id': id, 'k': k}))[0], 400)
+        self.assertEqual(Coach(self.dossier, self.client).etat()['trouves'], ['4-3', '4-5'])      # comme après avoir fermé puis rouvert
+        self.coach.choisir('autre')
+        attendre(lambda: (self.coach.lecture or {}).get('erreur'))
+        self.assertEqual(self.coach.trouves, [])      # chaque joueur a les siens
+
     def test_une_partie_notee_avec_d_anciennes_regles_se_refait(self):
         self.feu_vert.set()
         self.coach.demander(['4', '3'])
@@ -437,14 +451,6 @@ class FileDAnalyses(AvecUnCoach):
         self.assertEqual(self.commencees, ['4', '3'] * 2)
         self.assertEqual((e['disc']['blitz']['a_analyser'], e['disc']['blitz']['a_refaire'], e['disc']['blitz']['n']), (2, 0, 2))
         self.assertFalse(any(p.get('vieille') for p in e['liste']))
-
-    def test_l_avancement_est_signale_a_l_application(self):
-        signaux = []
-        self.coach.signaler = lambda faites, restantes: signaux.append((faites, restantes))
-        self.feu_vert.set()
-        self.coach.demander(['4', '3'])
-        attendre(lambda: not self.coach.occupe)
-        self.assertEqual(signaux, [(0, 2), (1, 1), (2, 0)])
 
     def test_arreter_puis_reprendre(self):
         self.coach.demander(['4', '3'])
@@ -483,9 +489,6 @@ class FileDAnalyses(AvecUnCoach):
     def test_demandes_impossibles(self):
         with self.assertRaises(Refus):
             self.coach.demander(['999'])
-        self.coach.stockfish = None
-        with mock.patch.object(moteur, 'trouver', return_value=None), self.assertRaises(Refus):
-            self.coach.demander(['4'])
 
     def test_partie_trop_courte(self):
         self.client.ajouter(6, self.maintenant - 30, coups='1. e4 e5 2. Nf3')

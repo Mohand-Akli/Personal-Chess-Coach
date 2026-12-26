@@ -1,7 +1,9 @@
-// La version pour navigateur : rien à installer pour s'en servir. Cette page lance le coach à côté d'elle (travail.js), et propose d'en faire une application.
+// Lance le coach à côté de la page (travail.js), et propose d'en faire une application.
 import {$, S, brancher, poser} from './commun.js';
 
-const agent = navigator.userAgent, installee = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+// L'application Android est une fenêtre sur ce site. Elle peut garder l'écran allumé, et donner les données de ses premières versions (MainActivity.java).
+const {Telephone} = window;
+const agent = navigator.userAgent, installee = Telephone || navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 const refuse = () => localStorage.getItem('installer') === 'non', refuser = () => localStorage.setItem('installer', 'non');
 
 /* ---- l'installation sur iPhone et iPad ---- */
@@ -36,7 +38,7 @@ async function guider() {
 
 // Dans l'application installée, un texte ouvert à part remplirait l'écran, sans bouton pour revenir : les licences s'affichent sous leur lien.
 addEventListener('click', async e => {
-  const lien = navigator.standalone && e.target.closest('[href="licences.txt"]');
+  const lien = (navigator.standalone || Telephone) && e.target.closest('[href="licences.txt"]');
   if (!lien) return;
   e.preventDefault();
   const texte = document.createElement('pre');
@@ -48,6 +50,7 @@ addEventListener('click', async e => {
 
 /* ---- les échanges avec le coach ---- */
 const coach = new Worker('travail.js', {type: 'module'}), attentes = new Map();
+coach.postMessage({anciennes: Telephone?.anciennes()});
 let numero = 0, perdu = false;      // perdu : il n'a pas démarré, il ne répondra à rien
 
 // Sa première réponse se fait attendre : la page dit pourquoi, puis propose de relancer. L'application installée sur un iPhone n'a pas de bouton pour cela.
@@ -64,12 +67,13 @@ let patience = setTimeout(() => {
 function panne(detail = '') {
   clearTimeout(patience);
   if (!S.etat) $('#vue').replaceChildren();      // il ne se prépare plus
-  const suite = [`Vérifie ta connexion, puis ${apple && installee ? 'ferme-le et rouvre-le' : 'recharge la page'}.`,
-    apple ? 'Il lui faut au moins iOS 16.4.' : 'Sinon, essaie avec une version récente de Chrome ou d’Edge.', detail && `(${detail})`];
-  return {ok: false, texte: JSON.stringify({erreur: `Le coach n’a pas pu démarrer. ${suite.join(' ').trim()}`})};
+  const suite = [`Vérifie ta connexion, puis ${Telephone || apple && installee ? 'ferme-le et rouvre-le' : 'recharge la page'}.`,
+    apple ? 'Il lui faut au moins iOS 16.4.' : !Telephone && 'Sinon, essaie avec une version récente de Chrome ou d’Edge.', detail && `(${detail})`];
+  return {ok: false, texte: JSON.stringify({erreur: `Le coach n’a pas pu démarrer. ${suite.filter(Boolean).join(' ')}`})};
 }
 
 coach.onmessage = ({data}) => {
+  if (data.reprises) return Telephone.oublier();
   clearTimeout(patience);
   attentes.get(data.numero)(data.panne ? panne(data.panne) : data);
   attentes.delete(data.numero);
@@ -94,6 +98,7 @@ brancher(async (chemin, corps) => {
 // L'écran reste allumé pendant les analyses : un téléphone en veille arrête tout.
 let ecran;      // la demande en cours. Le navigateur y met fin quand on quitte la page : au retour, il en faut une autre
 function allumer(oui) {
+  Telephone?.allumer(oui);
   if (oui && !document.hidden) ecran ??= navigator.wakeLock?.request('screen').catch(() => {});
   else {
     ecran?.then(demande => demande?.release());

@@ -3,9 +3,9 @@ name: Android app
 on:
   push:
     branches: [main]
-    paths: ['android/**', 'src/**', '.github/workflows/android.yml']
+    paths: ['android/**', '.github/workflows/android.yml']
   pull_request:
-    paths: ['android/**', 'src/**', '.github/workflows/android.yml']
+    paths: ['android/**', '.github/workflows/android.yml']
 
 permissions:
   contents: read
@@ -19,9 +19,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.14'      # the version inside the app
 
       - name: Build and check the app
         working-directory: android

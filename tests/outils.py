@@ -1,10 +1,13 @@
 """De quoi tester sans Internet et sans compte réel : une partie célèbre, déjà analysée, et un chess.com de rechange."""
 import copy
+import functools
 import json
 import os
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 
-from src import analyse, chesscom
+from src import analyse, chesscom, moteur, suivi
 from src.ouvertures import Livre
 
 LIVRE = Livre()
@@ -94,3 +97,52 @@ class FauxChessCom:
         if maintenant - heure >= chesscom.VIE:
             heure, reponse = self.gardees[adresse] = maintenant, preparer()
         return chesscom.Reponse(copy.deepcopy(reponse), maintenant - heure, heure + chesscom.VIE - maintenant)
+
+
+class PasDeStockfish:
+    """Ce que les essais ont à la place de Stockfish. Certains y mettent mieux (test_variante.py)."""
+
+    def __init__(self, nombre):
+        raise RuntimeError('Aucun essai ne devrait en avoir besoin.')
+
+
+Equipe = PasDeStockfish
+
+
+def veiller(equipe, demande, signal, delai):
+    """Ce que fait web.veiller, avec un fil de plus."""
+    if not demande:
+        signal.wait(delai)
+        return None
+    with ThreadPoolExecutor(1) as ouvrier:
+        recherche = ouvrier.submit(equipe.evaluer, *demande)
+        recherche.add_done_callback(lambda _: signal.set())
+        signal.wait()
+        finie = recherche.done()
+        while not recherche.done():      # un « stop » qui arrive avant le début de la recherche se perd
+            equipe.interrompre()
+            wait([recherche], .05)
+        return recherche.result() if finie else None
+
+
+def mener(travail, nombre=None):
+    """Ce que fait web.mener, dans un autre fil : l'essai peut ainsi attendre, sans boucle d'événements."""
+    equipe, suite = None, functools.partial(next, travail)
+    try:
+        while True:
+            try:
+                etape = suite()
+            except StopIteration:
+                return
+            try:
+                if etape[0] and not equipe:
+                    equipe = Equipe(nombre)
+                suite = functools.partial(travail.send, veiller(equipe, *etape) if isinstance(etape, moteur.Veille) else equipe.evaluer_tout(*etape) if etape[0] else [])
+            except Exception as e:
+                suite = functools.partial(travail.throw, e)
+    finally:
+        if equipe:
+            equipe.fermer()
+
+
+suivi.Coach.lancer = lambda coach, travail, nombre=None: threading.Thread(target=mener, args=(travail, nombre), daemon=True).start()

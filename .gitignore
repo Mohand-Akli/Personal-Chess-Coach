@@ -1,13 +1,11 @@
-# Tes parties, tes réglages et tes conseils : ils restent sur ton ordinateur
+# Les parties et réglages des premières versions, si tu les as encore ici
 /donnees/
-
-# Stockfish, si tu l'as déposé ici
 /moteur/
 
 __pycache__/
 .DS_Store
 
-# Version pour navigateur : ce qui se télécharge et ce qui se construit
+# ce qui se télécharge et ce qui se construit
 /web/composants/
 /web/site/
 

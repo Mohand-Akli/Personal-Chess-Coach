@@ -2,17 +2,13 @@
 import calendar
 import collections
 import datetime
-import gzip
-import http.client
 import json
 import re
 import time
-import zlib
 
 from .echecs import DEPART
 
 API = 'https://api.chess.com/pub/player/'
-ENTETES = {'User-Agent': 'Personal-Chess-Coach/1.0', 'Accept': 'application/json', 'Accept-Encoding': 'gzip'}
 CADENCES = {'rapid': 'rapide', 'blitz': 'blitz', 'bullet': 'bullet'}
 ATTENTES = (2, 6, 15)      # secondes avant de redemander, quand chess.com répond « trop de demandes »
 VIE = 1800        # secondes pendant lesquelles chess.com redonne la même réponse, quoi qu'il se passe entre-temps
@@ -21,9 +17,6 @@ RELAIS = 300      # un relais, devant, garde lui aussi chaque réponse : redeman
 FINS = {'won by checkmate': 'checkmated', 'won by resignation': 'resigned', 'won on time': 'timeout', 'won - game abandoned': 'abandoned',
         'drawn by agreement': 'agreed', 'drawn by repetition': 'repetition', 'drawn by stalemate': 'stalemate', 'drawn by 50-move rule': '50move',
         'drawn by insufficient material': 'insufficient', 'drawn by timeout vs insufficient material': 'timevsinsufficient'}
-
-CERTIFICATS = ('Python ne trouve pas les certificats qui sécurisent la connexion à chess.com. Sur Mac, ouvre le dossier « Python » dans Applications '
-               'et lance « Install Certificates.command ». Ailleurs, vérifie la date de ton appareil.')
 
 
 class Reponse(collections.namedtuple('Reponse', 'contenu age reste')):
@@ -42,30 +35,7 @@ def pseudo_valide(pseudo):
     return isinstance(pseudo, str) and re.fullmatch(r'[A-Za-z0-9_-]{3,25}', pseudo) is not None
 
 
-def fraicheur(entetes):
-    """(âge d'une réponse, temps pendant lequel son adresse redonnera la même), d'après ses en-têtes."""
-    etat, relais, age = entetes.get('cf-cache-status'), entetes.get('x-snippet-cache'), entetes.get('Age') or ''
-    age = int(age) if age.isdigit() else None
-    if etat not in ('HIT', 'STALE', 'UPDATING'):      # préparée à l'instant. Sans ces mots-là, chess.com ne la garde pas
-        return 0, VIE if etat in ('MISS', 'EXPIRED', 'REVALIDATED') else 0
-    if relais == 'HIT' or age is None:      # l'âge annoncé est alors celui du relais, et le vrai reste inconnu
-        return VIE + RELAIS, max(10, RELAIS - (age or 0))
-    return age, max(RELAIS if relais == 'MISS' else 10, VIE - age)
-
-
-def recevoir(adresse, delai):
-    """Un échange avec chess.com : le code de sa réponse, son contenu et sa fraîcheur. Dans un navigateur, web.py met le sien à la place."""
-    import ssl, urllib.error, urllib.request      # ici, et pas plus haut : longs à charger sur un téléphone, ils feraient attendre la page
-    try:
-        with urllib.request.urlopen(urllib.request.Request(adresse, headers=ENTETES), timeout=delai) as reponse:
-            corps = reponse.read()
-            return 200, gzip.decompress(corps) if reponse.headers.get('Content-Encoding') == 'gzip' else corps, fraicheur(reponse.headers)
-    except urllib.error.HTTPError as e:
-        return e.code, b'', (0, 0)
-    except (OSError, ValueError, EOFError, zlib.error, http.client.HTTPException) as e:
-        if isinstance(getattr(e, 'reason', e), ssl.SSLCertVerificationError):
-            raise Injoignable(CERTIFICATS) from e
-        raise Injoignable() from e
+recevoir = None      # un échange avec chess.com : le code de sa réponse, son contenu et sa fraîcheur. web.demarrer y met le sien
 
 
 def demander(chemin, delai=20, lire=json.loads):

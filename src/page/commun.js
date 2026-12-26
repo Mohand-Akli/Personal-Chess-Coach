@@ -1,16 +1,12 @@
-// Ce que toutes les vues partagent : l'état de la page, les échanges avec le serveur, les textes et les icônes.
+// Ce que toutes les vues partagent : l'état de la page, les échanges avec le coach, les textes et les icônes.
 
 export const S = {
-  etat: null,                     // tout ce que le serveur sait (/api/etat)
+  etat: null,                     // tout ce que le coach sait (/api/etat)
   vue: 'parties',
   cadence: 'rapide',              // la cadence affichée
   partie: null,                   // la partie ouverte (/api/partie/…)
   tache: {file: [], faites: 0},   // les analyses en cours (/api/tache)
 };
-
-// Le coach tourne sur un ordinateur, dans l'application Android, ou dans le navigateur sans rien installer : quelques textes changent.
-export const telephone = () => S.etat?.systeme === 'android';
-export const navigateur = () => S.etat?.systeme === 'web';
 
 export const $ = (selecteur, racine = document) => racine.querySelector(selecteur);
 export const $$ = (selecteur, racine = document) => [...racine.querySelectorAll(selecteur)];
@@ -89,31 +85,28 @@ export function badge(etiquette) {
 }
 
 /* ---- les échanges avec le coach ---- */
-let transmettre = async (adresse, corps) => {
-  const reponse = await fetch(adresse, corps === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: corps});
-  return {ok: reponse.ok, texte: await reponse.text()};
-};
-export const brancher = autrement => { transmettre = autrement; };      // dans un navigateur sans serveur (web/navigateur.js)
-
-let edition = null;      // la page se recharge seule quand ses fichiers ont changé, jamais pendant une analyse
+let transmettre;
+export const brancher = comment => { transmettre = comment; };      // web/navigateur.js s'en charge
 
 export async function api(adresse, demande) {
-  let reponse;
-  try {
-    reponse = await transmettre(adresse, demande && JSON.stringify(demande));
-  } catch {
-    throw Error(`Le coach est arrêté. ${telephone() ? 'Ferme l’application, puis rouvre-la.' : 'Relance-le, puis recharge la page.'}`);
-  }
-  const donnees = JSON.parse(typographie(reponse.texte));
+  const reponse = await transmettre(adresse, demande && JSON.stringify(demande)), donnees = JSON.parse(typographie(reponse.texte));
   if (!reponse.ok) throw Error(donnees.erreur || 'Le coach ne répond pas.');
-  if (donnees.page) {
-    edition = edition || donnees.page;
-    if (donnees.page !== edition && !S.tache.file.length) location.reload();
-  }
   return donnees;
 }
 
 export const relire = async () => { S.etat = await api('/api/etat'); };
+
+/* ---- les coups que tu essaies : ce qui est permis dans une position d'une partie analysée, et ce que Stockfish en pense ---- */
+let reveille = false;      // un Stockfish est prêt pour tes essais
+
+export const interroger = demande => {
+  reveille = reveille || demande.evaluer;
+  return api('/api/variante', demande);
+};
+export function liberer() {      // tu n'essaies plus rien : il peut s'arrêter
+  if (reveille) api('/api/variante', {}).catch(() => {});
+  reveille = false;
+}
 
 /* ---- le cap ---- */
 // Le premier palier pas encore passé, dans l'ordre bullet, blitz, rapide, parmi les cadences que tu joues en ce moment.
@@ -132,14 +125,12 @@ export const barres = (lignes, unite = '', decimales = 0, maximum = Math.max(...
       <i style="width:${Math.max(1.5, 100 * (valeur || 0) / maximum)}%"></i></div>`).join('')}</div>`;
 
 // Le temps que prennent une vingtaine d'analyses.
-export const patience = () => telephone() ? 'Compte de cinq à vingt minutes, selon ton téléphone. Tu peux éteindre l’écran, ça continue.'
-  : `Compte quelques minutes. ${!navigateur() ? 'Tu peux continuer à naviguer pendant ce temps.'
-    : matchMedia('(pointer: coarse)').matches ? 'Garde le coach à l’écran, sinon ton appareil le met en pause.' : 'Garde cette fenêtre ouverte.'}`;
+export const patience = () => `Compte quelques minutes. ${matchMedia('(pointer: coarse)').matches ? 'Garde le coach à l’écran, sinon ton appareil le met en pause.' : 'Garde cette fenêtre ouverte.'}`;
 
 // Quand trop peu de parties sont analysées dans une cadence, ou qu'elles l'ont été avec d'anciennes règles : le bouton pour en analyser vingt d'un coup.
 export function proposerAnalyses(cadence, d) {
-  if (!d.a_analyser || d.n >= 10 && !d.a_refaire || !S.etat.stockfish) return '';
-  const deja = d.a_refaire ? `Le coach suit maintenant de plus près les étiquettes de chess.com. ${d.a_refaire > 1 ? `${d.a_refaire} parties ont été notées` : 'Une partie a été notée'} avant ce changement.`
+  if (!d.a_analyser || d.n >= 10 && !d.a_refaire) return '';
+  const deja = d.a_refaire ? `Les étiquettes sont maintenant les mêmes sur tous tes appareils, et plus proches de celles de chess.com. ${d.a_refaire > 1 ? `${d.a_refaire} parties ont été notées` : 'Une partie a été notée'} avant ce changement.`
     : d.n ? `Stockfish n’a analysé que ${pluriel(d.n, 'partie')} ici : les chiffres seront plus sûrs avec une vingtaine.`
     : `Stockfish n’a encore analysé aucune de tes ${parties(cadence)}.`;
   return `<div class="boite"><h2>${d.a_refaire ? 'Des étiquettes plus justes' : d.n ? 'Encore peu de parties analysées' : 'Rien d’analysé pour l’instant'}</h2>

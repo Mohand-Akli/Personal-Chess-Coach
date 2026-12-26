@@ -70,9 +70,9 @@ export function saluer(noeud, retourne, {badge, mat}, deja = {}) {
   if (mat && !deja.mat) celebrer(noeud, retourne, mat, 'mat');
 }
 
-// Passe d'une position à l'autre. hier, coups : tous les coups qui menaient à la première, et qui mènent à celle qu'on vient de dessiner (UCI).
+// Passe d'une position à l'autre. hier, coups : tous les coups qui menaient à la première, et qui mènent à celle qu'on vient de dessiner (UCI), depuis « depart ».
 // Un pas en avant, ou un coup à la place d'un autre : il se joue. Un pas en arrière : la pièce revient. Plus loin, rien ne bouge.
-export function animer(noeud, retourne, {hier, coups, glissee, ...notes}) {
+export function animer(noeud, retourne, {depart, hier, coups, glissee, ...notes}) {
   for (const effet of effets) effet.cancel();
   effets = [];
   if (!hier || calme.matches) return;
@@ -82,7 +82,7 @@ export function animer(noeud, retourne, {hier, coups, glissee, ...notes}) {
   const recule = communs === coups.length, uci = recule ? hier[communs] : coups[coups.length - 1];
   if (!uci) return;      // la même position, dessinée à nouveau
 
-  const de = uci.slice(0, 2), vers = uci.slice(2, 4), p = rejouer(recule ? coups : coups.slice(0, -1)), piece = p[indice(de)], lueur = piece === piece.toUpperCase() ? 'clair' : 'sombre';
+  const de = uci.slice(0, 2), vers = uci.slice(2, 4), p = rejouer(recule ? coups : coups.slice(0, -1), depart), piece = p[indice(de)], lueur = piece === piece.toUpperCase() ? 'clair' : 'sombre';
   const fleches = !glissee && $('.ar', noeud);
   if (fleches) lancer(fleches, [[0, {opacity: 0}], [FIN, {opacity: 0}], [FIN + 130, {opacity: 1}]], {garder: true});      // elles cacheraient la traînée
   const tour = /k/i.test(piece) && {eg: ['h', 'f'], ec: ['a', 'd']}[de[0] + vers[0]]?.map(colonne => colonne + de[1]);

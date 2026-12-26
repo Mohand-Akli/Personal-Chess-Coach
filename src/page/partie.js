@@ -1,5 +1,5 @@
 // Une partie analysée : l'échiquier, l'explication de chaque coup, le graphique et le tableau, comme sur chess.com.
-import {$, $$, COMPTEES, ETIQUETTES, FAUTES, RESULTATS, S, api, badge, icone, nombre, pendule, poser, propre, quand} from './commun.js';
+import {$, $$, COMPTEES, ETIQUETTES, FAUTES, RESULTATS, S, api, badge, icone, interroger, liberer, nombre, pendule, poser, propre, quand} from './commun.js';
 import {VERT, afficher, annoter, annuler, nommer, permettre, rejouer} from './echiquier.js';
 import {animer, saluer} from './animation.js';
 
@@ -37,6 +37,7 @@ export function dessiner() {
       <h1>${icone(g.disc)}${RESULTATS[g.r]} ${g.comment} en ${g.disc}</h1>
       <p class="mut">${quand(g.fin)}, avec les ${noirs ? 'Noirs' : 'Blancs'}, ${g.cadence}. Ouverture : ${propre(g.nom)}. ${
         g.compte ? '' : 'Cette partie n’est pas comptée dans tes statistiques. '}<a href="${propre(g.url)}" target="_blank" rel="noopener">Voir sur chess.com</a></p>
+      ${apercu()}
     </div>
     <div class="bx pla">
       <div class="jeu">${joueur(g.lui, 'adv', 'temps-lui')}<div class="eb${noirs ? ' n' : ''}" id="eval"><i></i><b class="h"></b><b class="k"></b></div>
@@ -55,6 +56,15 @@ export function dessiner() {
   graphique();
   montrerCoup();
   photos();
+}
+
+// Le résumé que chess.com montre à la fin d'une partie : les trois premières étiquettes de cette liste que tu as eues, tes plus beaux coups d'abord.
+const RESUME = ['brillant', 'excellent', 'meilleur', 'tres_bien', 'gaffe', 'manque', 'erreur', 'imprecision', 'bon', 'theorique'];
+
+function apercu() {
+  const {lab, prec, c} = S.partie.moi;
+  return `<div class="ap" role="group" aria-label="Résumé de ta partie"><div><span class="ca w">${nombre(prec, 1)}</span>Précision</div>${RESUME.filter(e => lab[e]).slice(0, 3).map(e =>
+    `<button type="button" data-etiquette="${e}" data-cote="${c === 'w' ? 0 : 1}">${badge(e)}<b style="color:${ETIQUETTES[e].couleur}">${lab[e]}</b>${ETIQUETTES[e].nom}</button>`).join('')}</div>`;
 }
 
 function listeDesCoups() {
@@ -232,13 +242,9 @@ function explication(m, k) {
 const reponses = new Map();      // ce que le coach a dit de chaque position de cette partie
 let demande = 0;                 // change avec la position affichée : une réponse en retard ne compte plus
 let jouable, notees;             // dans cette position : les coups permis sont en place, et les notes affichées
-let reveille = false;            // un Stockfish est prêt pour tes essais
 
 const cle = ({k, coups}) => `${k} ${coups}`;
-const interroger = evaluer => {
-  reveille = reveille || evaluer;
-  return api('/api/variante', {id: S.partie.id, ...ici(), evaluer});
-};
+const questionner = evaluer => interroger({id: S.partie.id, ...ici(), evaluer});
 
 // Demande au coach ce qu'il sait de la position affichée, jusqu'à ce que Stockfish ait fini de l'évaluer.
 async function demander() {
@@ -249,7 +255,7 @@ async function demander() {
   if (r) recevoir(r);
   while (!r || evaluer && !r.fini) {
     try {
-      r = await interroger(evaluer);
+      r = await questionner(evaluer);
     } catch (e) {
       if (celle === demande && essai) poser($('#explication'), `<p>${e.message}</p>`);
       return;
@@ -263,7 +269,7 @@ async function demander() {
 }
 
 function recevoir(r) {
-  const noeud = $('#echiquier'), retourne = S.partie.moi.c === 'b', choisir = () => { if (!essai) interroger(true).catch(() => {}); };      // Stockfish prend de l'avance
+  const noeud = $('#echiquier'), retourne = S.partie.moi.c === 'b', choisir = () => { if (!essai) questionner(true).catch(() => {}); };      // Stockfish prend de l'avance
   if (!jouable) permettre(noeud, {retourne, permis: r.permis, choisir, jouer: essayer});
   jouable = true;
   if (!essai) return;
@@ -316,8 +322,7 @@ export function echapper() {
 export function fermer() {
   demande++;
   essai = null;
-  if (reveille) api('/api/variante', {}).catch(() => {});
-  reveille = false;
+  liberer();
 }
 
 /* ---- déplacements ---- */

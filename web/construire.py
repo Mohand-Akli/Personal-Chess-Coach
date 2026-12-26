@@ -1,4 +1,4 @@
-"""Fabrique la version pour navigateur : un dossier de fichiers à publier tels quels, sans serveur.
+"""Assemble l'application : un dossier de fichiers à publier tels quels, sans serveur.
 
     python3 web/construire.py            le résultat est dans web/site
 
@@ -29,16 +29,6 @@ COMPOSANTS = {
     'stockfish/stockfish-19-lite-single.js': (STOCKFISH + 'stockfish-19-lite-single.js', '2ecba87750dc4dbd47085c1975610980f0cedba87ebab2e47a91f43ba5c3404c'),
     'stockfish/stockfish-19-lite-single.wasm': (STOCKFISH + 'stockfish-19-lite-single.wasm', 'ee4f115bdb2d32cadf96cada104a05b5ec257d7ad6f57582190b49bc71f096de'),
 }
-# La page n'a le droit de charger que ses propres fichiers, les parties et les photos de profil de chess.com, et les deux polices de Google.
-POLITIQUE = ("default-src 'none'; script-src 'self'; worker-src 'self'; manifest-src 'self'; connect-src 'self'; img-src 'self' data: https://images.chesscomfiles.com; "
-             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; base-uri 'none'; form-action 'none'")
-TETE = '''<meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="%s">
-  <meta name="description" content="Ton coach d’échecs personnel : il lit tes parties chess.com, Stockfish cherche tes erreurs, et tout reste sur ton appareil.">
-  <meta name="theme-color" content="#0c192b">
-  <link rel="manifest" href="manifest.webmanifest">
-  <link rel="apple-touch-icon" href="icones/pleine-512.png">''' % POLITIQUE
-
 
 def lire(*noms):
     with open(os.path.join(RACINE, *noms), encoding='utf-8') as f:
@@ -78,26 +68,18 @@ def composants():
     return contenus
 
 
-def licences():
-    """La liste des logiciels fournis, puis les textes communs avec l'application Android."""
-    _, gpl, python, _ = re.split(r'(?m)^(?==+ TEXTE \d)', lire('android', 'licences.txt'))
-    return lire('web', 'licences.txt') + '\n\n' + gpl + python
-
-
 def fabriquer(contenus, retouches=()):
     """Tous les fichiers du site : {nom: contenu}. retouches : pour les essais, des (nom, avant, après) à changer dans les fichiers du projet."""
     page, sources = os.path.join(RACINE, 'src', 'page'), os.path.join(RACINE, 'src')
     textes = {nom: lire('src', 'page', nom) for nom in os.listdir(page)}
     textes.update({nom: lire('web', nom) for nom in ('navigateur.js', 'travail.js', 'manifest.webmanifest')})
-    python = {nom: lire('src', nom) for nom in sorted(os.listdir(sources)) if nom.endswith(('.py', '.txt')) and nom not in ('serveur.py', 'telephone.py')}
+    python = {nom: lire('src', nom) for nom in sorted(os.listdir(sources)) if nom.endswith(('.py', '.txt'))}
     for nom, avant, apres in retouches:
         ensemble = python if nom in python else textes
         ensemble[nom] = remplacer(ensemble[nom], avant, apres)
-    accueil = remplacer(textes['index.html'], '<meta charset="utf-8">', TETE)
-    textes['index.html'] = remplacer(accueil, '<script type="module" src="app.js">', '<script type="module" src="navigateur.js">')
     textes['coach.json'] = json.dumps(python, ensure_ascii=False)
     fichiers = {nom: texte.encode() for nom, texte in dater(textes).items()}
-    fichiers['licences.txt'] = licences().encode()
+    fichiers['licences.txt'] = lire('web', 'licences.txt').encode()
     for nom in os.listdir(os.path.join(ICI, 'icones')):
         if nom.endswith('.png'):
             with open(os.path.join(ICI, 'icones', nom), 'rb') as f:
@@ -119,7 +101,7 @@ def lister(fichiers):
 
 
 def main():
-    options = argparse.ArgumentParser(description='Fabrique la version pour navigateur.')
+    options = argparse.ArgumentParser(description='Assemble l’application.')
     options.add_argument('--sortie', default=os.path.join(ICI, 'site'), help='le dossier à remplir (web/site par défaut) ; ce qu’il contient est effacé')
     sortie = options.parse_args().sortie
     fichiers = fabriquer(composants())

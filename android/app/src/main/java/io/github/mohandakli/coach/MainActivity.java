@@ -1,24 +1,25 @@
 package io.github.mohandakli.coach;
 
-import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
-import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
-import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.SslErrorHandler;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
@@ -26,17 +27,31 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
-/** L'écran de l'application : la page du coach, la même que sur un ordinateur. */
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/** L'application Android : une fenêtre sur le site du coach, le même partout. Dès la première ouverture, le site reste sur le téléphone et se met à jour seul (web/sw.js). */
 public final class MainActivity extends Activity {
-    private static final int VERSION_MINIMALE = 92;      // du WebView, l'outil d'Android qui affiche la page
+    private static final String SITE = "https://mohand-akli.github.io/Personal-Chess-Coach/";
+    private static final int VERSION_MINIMALE = 111;      // du WebView, l'outil d'Android qui affiche la page. Il se met à jour dans le Play Store
 
     private FrameLayout cadre;
-    private Coach coach;        // null tant qu'il démarre
     private WebView page;
-    private String vue = "";    // ce que la page montre, par exemple « #partie-123 »
-    private boolean visible;
+    private String vue = "";      // ce que la page montre, par exemple « #partie-123 »
+    private boolean visible, utilisable, absente;      // absente : la page n'a pas pu s'ouvrir
 
     @Override
     protected void onCreate(Bundle etat) {
@@ -47,83 +62,93 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 30) cadre.setOnApplyWindowInsetsListener(MainActivity::laisserLesBords);
         if (Build.VERSION.SDK_INT >= 33)
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::reculer);
-
-        String ancienne = versionTropAncienne();
-        if (ancienne != null) {
-            proposerLaMiseAJour(ancienne);
-            return;
-        }
-        montrer(new ProgressBar(this));
-        Handler principal = new Handler(Looper.getMainLooper());
-        Coach.lancer(this).whenComplete((lance, panne) -> principal.post(() -> {
-            coach = lance;
-            if (panne != null) montrer(texte(getString(R.string.panne, panne.getMessage())));
-            else if (page != null) ouvrir();
-        }));
-        principal.post(this::preparer);      // en même temps que le coach démarre
+        utilisable = verifierLeWebView();
+        new Thread(() -> effacer(new File(getFilesDir(), "chaquopy"))).start();      // le Python des versions 1.0 à 1.2
     }
 
     /* ---- la page ---- */
-    @SuppressLint("SetJavaScriptEnabled")      // la page ne charge que ses propres programmes (voir POLITIQUE dans serveur.py)
-    private void preparer() {
-        if (isDestroyed() || page != null) return;
-        page = new WebView(this);
-        page.setBackgroundColor(getColor(R.color.fond));
-        page.getSettings().setJavaScriptEnabled(true);
-        page.getSettings().setAllowFileAccess(false);
-        page.getSettings().setAllowContentAccess(false);
-        page.setWebViewClient(new WebViewClient() {
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest demande) {
-                Uri lien = demande.getUrl();
-                if (lien.toString().startsWith(coach.adresse + "/")) return false;
-                if ("https".equals(lien.getScheme())) ouvrirAilleurs(lien);
-                return true;
-            }
-
-            @Override
-            public void doUpdateVisitedHistory(WebView v, String adresse, boolean rechargee) {
-                if (adresse.startsWith(coach.adresse + "/")) vue = adresse.substring(coach.adresse.length() + 1);
-            }
-
-            @Override
-            public void onPageCommitVisible(WebView v, String adresse) {
-                if (v == page && v.getParent() == null) montrer(v);
-            }
-
-            @Override
-            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
-                cadre.removeView(v);
-                v.destroy();
-                if (v == page) page = null;      // Android a repris sa mémoire : on la rouvrira au même endroit
-                if (visible) preparer();
-                return true;
-            }
-        });
-        if (coach != null) ouvrir();
+    @SuppressLint("SetJavaScriptEnabled")      // seul le site du coach s'ouvre ici, et il ne charge que ses propres programmes
+    private void ouvrir() {
+        montrer(new ProgressBar(this));
+        absente = false;
+        if (page == null) {
+            page = new WebView(this);
+            page.setBackgroundColor(getColor(R.color.fond));
+            WebSettings reglages = page.getSettings();
+            reglages.setJavaScriptEnabled(true);
+            reglages.setDomStorageEnabled(true);
+            reglages.setAllowFileAccess(false);
+            reglages.setAllowContentAccess(false);
+            page.addJavascriptInterface(new Telephone(), "Telephone");
+            page.setWebViewClient(new Fenetre());
+        }
+        page.loadUrl(SITE + vue);
     }
 
-    private void ouvrir() {
-        WebView voulue = page;
-        CookieManager.getInstance().setCookie(coach.adresse, "cle=" + coach.cle + "; HttpOnly; SameSite=Strict", posee -> {
-            if (voulue == page && voulue != null) voulue.loadUrl(coach.adresse + "/" + vue);
-        });
+    private final class Fenetre extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest demande) {
+            Uri lien = demande.getUrl();
+            if (lien.toString().startsWith(SITE)) return false;
+            if ("https".equals(lien.getScheme())) ouvrirAilleurs(lien);
+            return true;
+        }
+
+        @Override
+        public void doUpdateVisitedHistory(WebView v, String adresse, boolean rechargee) {
+            if (adresse.startsWith(SITE)) vue = adresse.substring(SITE.length());
+        }
+
+        @Override
+        public void onPageCommitVisible(WebView v, String adresse) {
+            if (v == page && !absente && v.getParent() == null) montrer(v);
+        }
+
+        @Override
+        public void onReceivedError(WebView v, WebResourceRequest demande, WebResourceError erreur) {
+            if (demande.isForMainFrame()) manquer();
+        }
+
+        @Override
+        public void onReceivedHttpError(WebView v, WebResourceRequest demande, WebResourceResponse reponse) {
+            if (demande.isForMainFrame()) manquer();
+        }
+
+        @Override
+        public void onReceivedSslError(WebView v, SslErrorHandler suite, SslError erreur) {
+            suite.cancel();
+            manquer();
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
+            cadre.removeView(v);
+            v.destroy();
+            if (v == page) page = null;      // Android a repris sa mémoire : on la rouvrira au même endroit
+            if (visible) ouvrir();
+            return true;
+        }
+    }
+
+    /** Seule la première ouverture a besoin d'une connexion : ensuite, le site est sur le téléphone. */
+    private void manquer() {
+        absente = true;
+        proposer(getString(R.string.absente), R.string.reessayer, v -> ouvrir());
     }
 
     private void ouvrirAilleurs(Uri lien) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, lien));
         } catch (ActivityNotFoundException e) {
-            android.widget.Toast.makeText(this, lien.toString(), android.widget.Toast.LENGTH_LONG).show();
+            Toast.makeText(this, lien.toString(), Toast.LENGTH_LONG).show();
         }
     }
 
     /** Le geste « retour » : la vue précédente. Depuis la liste des parties, on quitte l'application sans l'arrêter. */
     private void reculer() {
-        if (coach == null) finish();
-        else if (page == null || vue.isEmpty() || vue.startsWith("#parties")) moveTaskToBack(true);
+        if (page == null || absente || vue.isEmpty() || vue.startsWith("#parties")) moveTaskToBack(true);
         else if (page.canGoBack()) page.goBack();
-        else page.evaluateJavascript("location.href = '/#parties'", null);      // rouverte sur une partie, sans rien avant
+        else page.evaluateJavascript("location.hash = '#parties'", null);      // rouverte sur une partie, sans rien avant
     }
 
     @Override
@@ -133,17 +158,42 @@ public final class MainActivity extends Activity {
         reculer();
     }
 
-    /* ---- pendant une analyse ---- */
-    private void suivre(int faites, int restantes) {
-        cadre.setKeepScreenOn(restantes == 1);      // une seule partie : tu attends devant l'écran
-        String droit = Manifest.permission.POST_NOTIFICATIONS;
-        if (Build.VERSION.SDK_INT >= 33 && faites == 0 && restantes > 1 && checkSelfPermission(droit) != PackageManager.PERMISSION_GRANTED
-                && !shouldShowRequestPermissionRationale(droit)) requestPermissions(new String[] {droit}, 0);
+    /** Ce que la page demande au téléphone (web/navigateur.js). */
+    public final class Telephone {
+        /** Un écran éteint arrête les analyses. */
+        @JavascriptInterface
+        public void allumer(boolean oui) {
+            runOnUiThread(() -> cadre.setKeepScreenOn(oui));
+        }
+
+        /** Les données des versions 1.0 à 1.2, qui les gardaient elles-mêmes : {nom: contenu}, ou null s'il n'y en a pas. */
+        @JavascriptInterface
+        public String anciennes() throws IOException, JSONException {
+            Path dossier = new File(getFilesDir(), "donnees").toPath();
+            if (!Files.isDirectory(dossier)) return null;
+            JSONObject contenus = new JSONObject();
+            try (Stream<Path> tout = Files.walk(dossier)) {
+                for (Path f : tout.filter(f -> f.toString().endsWith(".json")).collect(Collectors.toList()))
+                    contenus.put(dossier.relativize(f).toString(), new String(Files.readAllBytes(f), StandardCharsets.UTF_8));
+            }
+            return contenus.toString();
+        }
+
+        /** La page les a maintenant, et les a retrouvées après une fermeture. */
+        @JavascriptInterface
+        public void oublier() {
+            effacer(new File(getFilesDir(), "donnees"));
+        }
     }
 
-    @Override
-    public void onRequestPermissionsResult(int demande, String[] droits, int[] reponses) {
-        Analyses.rafraichir();      // la notification attendait ton accord
+    private static void effacer(File dossier) {
+        if (!dossier.exists()) return;
+        try (Stream<Path> tout = Files.walk(dossier.toPath())) {
+            List<Path> duFondVersLeHaut = tout.sorted(Comparator.reverseOrder()).collect(Collectors.toList());
+            for (Path f : duFondVersLeHaut) Files.delete(f);
+        } catch (IOException e) {
+            android.util.Log.w("coach", e);      // ce sera pour la prochaine ouverture
+        }
     }
 
     /* ---- la vie de l'écran ---- */
@@ -151,8 +201,7 @@ public final class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         visible = true;
-        Analyses.suivre(this, this::suivre);
-        if (coach != null) preparer();
+        if (utilisable && page == null) ouvrir();
     }
 
     @Override
@@ -170,7 +219,6 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStop() {
         visible = false;
-        Analyses.suivre(this, null);
         super.onStop();
     }
 
@@ -196,44 +244,40 @@ public final class MainActivity extends Activity {
         return WindowInsets.CONSUMED;
     }
 
-    /* ---- ce qui s'affiche avant la page ---- */
+    /* ---- ce qui s'affiche quand la page ne peut pas ---- */
     private void montrer(View v) {
         cadre.removeAllViews();
-        boolean toutLEcran = v == page;
-        int taille = toutLEcran ? FrameLayout.LayoutParams.MATCH_PARENT : FrameLayout.LayoutParams.WRAP_CONTENT;
+        int taille = v == page ? FrameLayout.LayoutParams.MATCH_PARENT : FrameLayout.LayoutParams.WRAP_CONTENT;
         cadre.addView(v, new FrameLayout.LayoutParams(taille, taille, Gravity.CENTER));
     }
 
-    private TextView texte(String contenu) {
-        TextView t = new TextView(this);
+    private void proposer(String message, int action, View.OnClickListener suite) {
         int marge = Math.round(28 * getResources().getDisplayMetrics().density);
-        t.setPadding(marge, marge, marge, marge);
-        t.setTextSize(17);
-        t.setText(contenu);
-        return t;
-    }
-
-    private static String versionTropAncienne() {
-        PackageInfo outil = WebView.getCurrentWebViewPackage();
-        if (outil == null || outil.versionName == null) return "?";
-        try {
-            return Integer.parseInt(outil.versionName.split("\\.")[0]) < VERSION_MINIMALE ? outil.versionName : null;
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
-
-    private void proposerLaMiseAJour(String ancienne) {
-        PackageInfo outil = WebView.getCurrentWebViewPackage();
+        TextView texte = new TextView(this);
+        texte.setPadding(marge, marge, marge, marge);
+        texte.setTextSize(17);
+        texte.setText(message);
         Button bouton = new Button(this);
-        bouton.setText(R.string.mettre_a_jour);
-        bouton.setOnClickListener(v -> ouvrirAilleurs(Uri.parse("https://play.google.com/store/apps/details?id="
-                + (outil == null ? "com.google.android.webview" : outil.packageName))));
+        bouton.setText(action);
+        bouton.setOnClickListener(suite);
         LinearLayout colonne = new LinearLayout(this);
         colonne.setOrientation(LinearLayout.VERTICAL);
         colonne.setGravity(Gravity.CENTER_HORIZONTAL);
-        colonne.addView(texte(getString(R.string.page_ancienne, ancienne)));
+        colonne.addView(texte);
         colonne.addView(bouton, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         montrer(colonne);
+    }
+
+    private boolean verifierLeWebView() {
+        PackageInfo outil = WebView.getCurrentWebViewPackage();
+        String version = outil == null || outil.versionName == null ? "?" : outil.versionName;
+        try {
+            if (Integer.parseInt(version.split("\\.")[0]) >= VERSION_MINIMALE) return true;
+        } catch (NumberFormatException e) {
+            if (outil != null) return true;      // un WebView qui compte autrement : on essaie
+        }
+        Uri magasin = Uri.parse("https://play.google.com/store/apps/details?id=" + (outil == null ? "com.google.android.webview" : outil.packageName));
+        proposer(getString(R.string.page_ancienne, version), R.string.mettre_a_jour, v -> ouvrirAilleurs(magasin));
+        return false;
     }
 }
