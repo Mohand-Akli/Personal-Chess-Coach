@@ -135,8 +135,27 @@ export function proposerAnalyses(cadence, d) {
     : `Stockfish n’a encore analysé aucune de tes ${parties(cadence)}.`;
   return `<div class="boite"><h2>${d.a_refaire ? 'Des étiquettes plus justes' : d.n ? 'Encore peu de parties analysées' : 'Rien d’analysé pour l’instant'}</h2>
     <p>${deja} ${patience()}</p>
-    <div>${boutonAnalyses(cadence, d.a_analyser > 1 ? `mes ${d.a_analyser} dernières ${parties(cadence)}` : 'ma dernière partie')}</div></div>`;
+    <div>${boutonAnalyses(cadence, d.a_analyser > 1 ? `mes ${d.a_analyser} dernières ${parties(cadence)}` : 'ma dernière partie')} ${combien()}</div></div>`;
 }
+
+// « 5 h 30 », « 35 minutes » : le temps que prendront ces parties, d'après celui des précédentes sur cet appareil.
+export function temps(parties) {
+  const minutes = parties * S.etat.duree / 60;
+  if (minutes < 1.5) return 'une minute';
+  if (minutes < 55) return `${Math.round(minutes < 10 ? minutes : minutes / 5) * (minutes < 10 ? 1 : 5)} minutes`;
+  const quarts = Math.round(minutes / 15), h = Math.floor(quarts / 4);
+  return h >= 10 ? `${Math.round(minutes / 60)} heures` : `${h} h${quarts % 4 ? ` ${15 * quarts % 60}` : ''}`;
+}
+
+// Une longue analyse n'est pas allée au bout : le coach a été fermé, ou une panne l'a arrêtée.
+export const reprise = () => !S.etat.reste || S.tache.file.length ? '' : `<div class="boite"><h2>Une analyse s’est arrêtée en route</h2>
+  <p>Il reste ${pluriel(S.etat.reste, 'partie')}, environ ${temps(S.etat.reste)}.</p><div><button type="button" class="b1" id="reprendre">Reprendre</button></div></div>`;
+
+export const combien = () => '<button type="button" class="b2" data-vue="analyses">Choisir combien de parties</button>';
+
+// Le bilan suit toutes tes parties analysées, ou seulement les dernières : le choix apparaît quand il y a une différence.
+export const choixPortee = d => d.analysees <= d.fenetre ? '' : `<div class="seg" role="group" aria-label="Parties prises en compte">
+  <button type="button" data-portee="toutes" aria-pressed="${d.toutes}">Toutes tes parties analysées</button><button type="button" data-portee="recentes" aria-pressed="${!d.toutes}">Les ${d.fenetre} dernières</button></div>`;
 
 export const boutonAnalyses = (cadence, lesquelles) => S.tache.file.length ? '<button type="button" class="b1" disabled>Analyses en cours…</button>'
   : `<button type="button" class="b1" data-lot="${cadence}">Analyser ${lesquelles}</button>`;

@@ -1,10 +1,54 @@
 // Lance le coach à côté de la page (travail.js), et propose d'en faire une application.
 import {$, S, brancher, poser} from './commun.js';
 
-// L'application Android est une fenêtre sur ce site. Elle peut garder l'écran allumé, et donner les données de ses premières versions (MainActivity.java).
-const {Telephone} = window;
-const agent = navigator.userAgent, installee = Telephone || navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const agent = navigator.userAgent, installee = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 const refuse = () => localStorage.getItem('installer') === 'non', refuser = () => localStorage.setItem('installer', 'non');
+
+// Demande au navigateur d'installer le coach, juste après un clic. Rend vrai si tu acceptes, et échoue si ce navigateur ne sait pas le faire.
+let invitation;      // ce que donnent les navigateurs qui n'ont pas encore navigator.install()
+addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  invitation = e;
+});
+async function installer() {
+  if (navigator.install) return navigator.install().then(() => true, erreur => { if (erreur.name !== 'AbortError') throw erreur; });
+  const {outcome} = await invitation.prompt();
+  invitation = null;      // elle ne sert qu'une fois : après un refus, le navigateur en donne une autre
+  return outcome === 'accepted';
+}
+
+/* ---- l'installation sur un téléphone ou une tablette Android ---- */
+// Comme sur un iPhone, c'est la première chose que montre la page. Ici, un bouton suffit.
+const android = /Android/.test(agent) && (/Mobile/.test(agent) ? 'téléphone' : 'tablette');
+if (android && !installee && !refuse()) await inviter();
+
+async function inviter() {
+  $('#info').textContent = '';
+  poser($('#vue'), `<div class="wrap etroit"><h1>Installe le coach sur ${android === 'tablette' ? 'ta' : 'ton'} ${android}</h1>
+    <p id="guide">Il aura son icône sur ton écran d’accueil et s’ouvrira en plein écran. Il n’y a aucun fichier à télécharger.</p>
+    <div class="seg"><button type="button" class="b1" id="ajouter">Installer</button><button type="button" class="b2" id="continuer">Continuer sans installer</button></div></div>`);
+  $('#ajouter').onclick = async () => {
+    $('#ajouter').disabled = true;
+    let faite;
+    try {
+      for (let i = 0; i < 30 && !invitation && !navigator.install; i++) await new Promise(suite => setTimeout(suite, 100));      // elle arrive parfois juste après le premier clic
+      faite = await installer();
+    } catch {
+      poser($('#guide'), 'Ouvre le menu de ton navigateur (souvent ⋮, en haut à droite), puis touche « Ajouter à l’écran d’accueil » ou « Installer ».');
+      return $('#ajouter').remove();
+    }
+    $('#ajouter').disabled = false;
+    if (!faite) return;
+    refuser();
+    poser($('#vue h1'), 'C’est fait');
+    poser($('#guide'), 'Dans quelques secondes, l’icône « Coach échecs » sera sur ton écran d’accueil. Ouvre le coach depuis là.');
+    $('#ajouter').remove();
+    $('#continuer').textContent = 'Continuer ici';
+  };
+  await new Promise(suite => $('#continuer').addEventListener('click', suite));
+  refuser();
+  $('#vue').replaceChildren();
+}
 
 /* ---- l'installation sur iPhone et iPad ---- */
 // Là, aucune page ne peut s'installer elle-même : il faut passer par le bouton Partager. L'application installée a ses propres données :
@@ -38,7 +82,7 @@ async function guider() {
 
 // Dans l'application installée, un texte ouvert à part remplirait l'écran, sans bouton pour revenir : les licences s'affichent sous leur lien.
 addEventListener('click', async e => {
-  const lien = (navigator.standalone || Telephone) && e.target.closest('[href="licences.txt"]');
+  const lien = navigator.standalone && e.target.closest('[href="licences.txt"]');
   if (!lien) return;
   e.preventDefault();
   const texte = document.createElement('pre');
@@ -50,7 +94,6 @@ addEventListener('click', async e => {
 
 /* ---- les échanges avec le coach ---- */
 const coach = new Worker('travail.js', {type: 'module'}), attentes = new Map();
-coach.postMessage({anciennes: Telephone?.anciennes()});
 let numero = 0, perdu = false;      // perdu : il n'a pas démarré, il ne répondra à rien
 
 // Sa première réponse se fait attendre : la page dit pourquoi, puis propose de relancer. L'application installée sur un iPhone n'a pas de bouton pour cela.
@@ -67,13 +110,12 @@ let patience = setTimeout(() => {
 function panne(detail = '') {
   clearTimeout(patience);
   if (!S.etat) $('#vue').replaceChildren();      // il ne se prépare plus
-  const suite = [`Vérifie ta connexion, puis ${Telephone || apple && installee ? 'ferme-le et rouvre-le' : 'recharge la page'}.`,
-    apple ? 'Il lui faut au moins iOS 16.4.' : !Telephone && 'Sinon, essaie avec une version récente de Chrome ou d’Edge.', detail && `(${detail})`];
+  const suite = [`Vérifie ta connexion, puis ${apple && installee ? 'ferme-le et rouvre-le' : 'recharge la page'}.`,
+    apple ? 'Il lui faut au moins iOS 16.4.' : 'Sinon, essaie avec une version récente de Chrome ou d’Edge.', detail && `(${detail})`];
   return {ok: false, texte: JSON.stringify({erreur: `Le coach n’a pas pu démarrer. ${suite.filter(Boolean).join(' ')}`})};
 }
 
 coach.onmessage = ({data}) => {
-  if (data.reprises) return Telephone.oublier();
   clearTimeout(patience);
   attentes.get(data.numero)(data.panne ? panne(data.panne) : data);
   attentes.delete(data.numero);
@@ -98,7 +140,6 @@ brancher(async (chemin, corps) => {
 // L'écran reste allumé pendant les analyses : un téléphone en veille arrête tout.
 let ecran;      // la demande en cours. Le navigateur y met fin quand on quitte la page : au retour, il en faut une autre
 function allumer(oui) {
-  Telephone?.allumer(oui);
   if (oui && !document.hidden) ecran ??= navigator.wakeLock?.request('screen').catch(() => {});
   else {
     ecran?.then(demande => demande?.release());
@@ -121,16 +162,15 @@ navigator.locks.request('coach', {steal: true}, () => new Promise(() => {})).cat
 });
 
 /* ---- l'installation ailleurs ---- */
-const INSTALLER = `<b>Installe le coach sur ton ${/Android/.test(agent) ? 'téléphone' : 'ordinateur'}.</b> Il aura son icône et sa propre fenêtre.`;
+const INSTALLER = `<b>Installe le coach sur ton ordinateur.</b> Il aura son icône et sa propre fenêtre.`;
 const SAFARI = '<b>Installe le coach sur ton Mac.</b> Dans le menu Fichier, choisis « Ajouter au Dock ». Sans cela, Safari efface tes analyses après une semaine sans visite.';
 const FIREFOX = '<b>Pour installer le coach comme une application,</b> ouvre cette page dans Chrome ou Edge. Tu peux aussi t’en servir ici.';
-let invitation;      // ce que donnent les navigateurs qui n'ont pas encore navigator.install()
 
 $('.tete').insertAdjacentHTML('afterend', `<div class="boite rangee" id="installer" hidden>
   <p></p><button type="button" class="b1" id="poser">Installer</button><button type="button" class="b2" id="refuser">Non merci</button></div>`);
 
 function proposer(texte, bouton = false) {
-  if (installee || apple || refuse()) return;
+  if (installee || apple || android || refuse()) return;
   poser($('#installer p'), texte);
   $('#poser').hidden = !bouton;
   $('#installer').hidden = false;
@@ -142,22 +182,17 @@ function ranger() {
 }
 
 if (navigator.install) proposer(INSTALLER, true);
-else if (/Firefox/.test(agent) && !/Android/.test(agent)) proposer(FIREFOX);
+else if (invitation) proposer(INSTALLER, true);
+else if (/Firefox/.test(agent)) proposer(FIREFOX);
 else if (/Safari/.test(agent) && !/Chrom/.test(agent)) proposer(SAFARI);
-addEventListener('beforeinstallprompt', e => {
-  e.preventDefault();
-  invitation = e;
-  proposer(INSTALLER, true);
-});
+addEventListener('beforeinstallprompt', () => proposer(INSTALLER, true));
 addEventListener('appinstalled', ranger);
 $('#refuser').onclick = ranger;
 $('#poser').onclick = async () => {
   try {
-    if (navigator.install) await navigator.install();
-    else if ((await invitation.prompt()).outcome !== 'accepted') return;
-    ranger();
-  } catch (erreur) {
-    if (erreur.name !== 'AbortError') poser($('#installer p'), 'L’installation n’a pas marché ici. Cherche « Installer » dans le menu de ton navigateur.');
+    if (await installer()) ranger();
+  } catch {
+    poser($('#installer p'), 'L’installation n’a pas marché ici. Cherche « Installer » dans le menu de ton navigateur.');
   }
 };
 

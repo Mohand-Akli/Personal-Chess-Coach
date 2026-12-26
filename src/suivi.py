@@ -9,7 +9,9 @@ Tout est rangé dans le dossier « donnees », sur ton appareil :
 - joueurs/<pseudo>/conseils.json : des conseils écrits à la main (facultatif, voir conseils.py et repertoire.py).
 """
 import collections
+import contextlib
 import json
+import math
 import os
 import threading
 import time
@@ -22,6 +24,9 @@ from .repertoire import repertoire
 from .variante import Variante
 
 JOUR = 86400
+COUPURE = 30      # secondes avant de réessayer, quand chess.com ne répond pas pendant de longues analyses
+ECHECS = 3        # parties impossibles à analyser, coup sur coup, avant de tout arrêter
+DUREE = 20        # secondes pour analyser une partie, avant d'avoir pu le mesurer ici
 
 
 class Refus(Exception):
@@ -75,6 +80,7 @@ class Coach:
         self.file = collections.deque()      # parties à analyser, dans l'ordre des demandes
         self.tache = {'faites': 0}
         self.occupe = False                  # une analyse est en cours, une seule à la fois
+        self.reveil = threading.Event()      # finit plus tôt l'attente d'une coupure. web.demarrer le remplace par le sien
         self.variante = Variante(self)       # les coups que tu essaies sur l'échiquier
         self._charger(self.reglages.get('pseudo'))
 
@@ -89,6 +95,8 @@ class Coach:
         self.pseudo = pseudo if chesscom.pseudo_valide(pseudo) else None
         self.historique, self.parties, self.photos, self.ecrits, self.trouves = [], {}, {}, {}, []
         self._repertoire = (None, None)
+        self.reste = []          # parties d'une longue analyse que la fermeture du coach, ou une panne, a interrompue
+        self.oublier_bilans()
         self.ratees = set()      # parties que Stockfish n'a pas pu analyser : on ne les propose plus d'office
         self.lecture = None      # avancement de la toute première lecture des parties
         self.variante.quitter()
@@ -97,6 +105,7 @@ class Coach:
             self.photos = lire(self._du_joueur('photos.json'), {})
             self.trouves = lire(self._du_joueur('trouves.json'), [])
             self.ecrits = lire(self._du_joueur('conseils.json'), {}, ecarter=False)      # écrit à la main : on n'y touche pas
+            self.reste = lire(self._du_joueur('file.json'), [])
             dossier = self._du_joueur('parties')
             if os.path.isdir(dossier):
                 lues = {f[:-5]: lire(os.path.join(dossier, f), {}) for f in os.listdir(dossier) if f.endswith('.json') and not f.startswith('.')}
@@ -113,6 +122,7 @@ class Coach:
             if h['id'] in self.parties:
                 self.parties[h['id']]['compte'] = h['compte']
         self._repertoire = (None, None)
+        self.oublier_bilans()
 
     def choisir(self, pseudo, exclus=()):
         """Change de joueur ou de joueurs ignorés. La première fois, lance la lecture de toutes ses parties."""
@@ -243,6 +253,7 @@ class Coach:
             p[q]['prec'] = precisions['white' if couleur == 'w' else 'black']
             p[q]['clas'] = analyse.classement(p[q]['prec'], p['moi']['elo'], p['lui']['elo'])
         p['off'] = True
+        self.oublier_bilans()
         ecrire(self._du_joueur('parties', i + '.json'), p)
 
     def _retrouver(self, h):
@@ -287,12 +298,32 @@ class Coach:
             if self.file and not self.occupe:
                 self.occupe, self.tache = True, {'faites': 0}
                 self.lancer(self._travailler())
+            if len(self.file) > 1:
+                ecrire(self._du_joueur('file.json'), list(self.file))
+                self.reste = []
         return self.avancement()
+
+    def reprendre(self):
+        """Remet dans la file les parties d'une longue analyse interrompue."""
+        restantes = self._interrompues()
+        self.reste = []
+        return self.demander(restantes)
+
+    def _interrompues(self):
+        connues = {h['id'] for h in self.historique}
+        return [i for i in self.reste if i in connues and not self._a_jour(i)]
 
     def dernieres(self, cadence=None, nombre=20):
         """Tes dernières parties classées pas encore analysées, ou à refaire, de la plus récente à la plus ancienne."""
         voulues = [h for h in reversed(self.historique) if h['compte'] and cadence in (None, h['cadence']) and not trop_courte(h) and h['id'] not in self.ratees][:nombre]
         return [h['id'] for h in voulues if not self._a_jour(h['id'])]
+
+    def a_faire(self, cadence=None, nombre=None):
+        """Les parties classées qui restent à analyser ou à refaire, aussi loin qu'il le faut pour en trouver ce nombre, de la plus récente à la plus ancienne."""
+        return [h['id'] for h in reversed(self._analysables(cadence)) if h['id'] not in self.ratees and not self._a_jour(h['id'])][:nombre]
+
+    def _analysables(self, cadence=None):
+        return [h for h in self.historique if h['compte'] and cadence in (None, h['cadence']) and not trop_courte(h)]
 
     def _a_jour(self, i):
         """Cette partie est-elle analysée, et avec les règles d'aujourd'hui ?"""
@@ -302,6 +333,8 @@ class Coach:
         """Vide la file et interrompt l'analyse en cours."""
         with self.verrou:
             self.file.clear()
+            self._oublier_file()
+            self.reveil.set()
         return self.avancement()
 
     def avancement(self):
@@ -309,30 +342,76 @@ class Coach:
             return dict(self.tache, file=list(self.file))
 
     def _travailler(self):
-        """Analyse les parties de la file, l'une après l'autre."""
+        """Analyse les parties de la file, l'une après l'autre. Quand il y en a plusieurs, tu n'es sans doute pas devant la page :
+        une coupure fait patienter, et une partie illisible est sautée."""
+        echecs = []      # les dernières parties ratées, coup sur coup
         while True:
             with self.verrou:
                 if not self.file:
+                    if 'erreur' not in self.tache:
+                        self._oublier_file()
                     self.occupe = False
                     return
-                i = self.file[0]
+                i, plusieurs = self.file[0], bool(len(self.file) > 1 or self.tache['faites'] or echecs)
                 self.tache.update(id=i, fait=0, total=100)
                 self.tache.pop('erreur', None)
+            debut = time.time()
             try:
                 yield from self._analyser(i)
             except Arret:
                 continue
-            except Exception as e:      # une partie illisible ou une coupure : on s'arrête là, et la page dit pourquoi
+            except chesscom.Injoignable as e:
+                if not plusieurs:
+                    self._abandonner(e)
+                    continue
                 with self.verrou:
-                    self.file.clear()
-                    self.tache['erreur'] = str(e) or repr(e)
-                    if not isinstance(e, (chesscom.Injoignable, OSError)):
-                        self.ratees.add(i)
+                    self.reveil.clear()
+                    self.tache['coupure'] = bool(self.file)
+                if self.file:
+                    yield moteur.Veille(None, self.reveil, COUPURE)
+                self.tache.pop('coupure')
                 continue
+            except OSError as e:
+                self._abandonner(e)
+                continue
+            except Exception as e:
+                echecs.append(i)
+                with self.verrou:
+                    self.ratees.add(i)
+                    if len(echecs) == ECHECS:      # le problème ne vient pas des parties
+                        self.ratees.difference_update(echecs)
+                    if not plusieurs or len(echecs) == ECHECS:
+                        self._abandonner(e, echecs[:-1])
+                    elif self.file and self.file[0] == i:
+                        self.file.popleft()
+                        self.tache['sautees'] = self.tache.get('sautees', 0) + 1
+                continue
+            echecs = []
+            self._chronometrer(time.time() - debut)
             with self.verrou:
                 self.tache['faites'] += 1
                 if self.file and self.file[0] == i:
                     self.file.popleft()
+
+    def _abandonner(self, e, avec=()):
+        """Tout s'arrête, et la page dit pourquoi. Une longue analyse pourra reprendre."""
+        with self.verrou:
+            if len(self.file) > 1 or avec:
+                self.reste = [*avec, *self.file]
+            self.file.clear()
+            self.tache['erreur'] = str(e) or repr(e)
+
+    def _oublier_file(self):
+        if not self.reste:      # sinon, le fichier parle d'une autre analyse, qui attend que tu la reprennes
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(self._du_joueur('file.json'))
+
+    def _chronometrer(self, secondes):
+        """Le temps que prend une partie sur cet appareil, pour annoncer celui de la suite."""
+        if 1 < secondes < 300:      # au-delà, l'appareil s'est mis en veille
+            avant = self.reglages.get('duree', secondes)
+            self.reglages['duree'] = round(.8 * avant + .2 * secondes, 1)
+            ecrire(self._chemin('reglages.json'), self.reglages)
 
     def _analyser(self, i):
         def progres(fait, total):
@@ -347,6 +426,7 @@ class Coach:
         with self.verrou:
             ecrire(self._du_joueur('parties', i + '.json'), f)
             self.parties[i] = f
+            self._bilans.pop(f['disc'], None)
 
     def essayer(self, i, k, coups, evaluer=False):
         """La position après les k premiers coups de cette partie, puis ceux que tu essaies (voir variante.py)."""
@@ -370,6 +450,16 @@ class Coach:
                 ecrire(self._du_joueur('trouves.json'), self.trouves)
 
     # ------------------------------------------------------------ ce que la page affiche
+    def oublier_bilans(self):
+        self._bilans = {}      # par cadence : les refaire à chaque demande serait long quand beaucoup de parties sont analysées
+
+    def etendre(self, toutes):
+        """Le bilan porte sur toutes tes parties analysées, ou seulement sur les dernières."""
+        with self.verrou:
+            self.reglages['toutes'] = bool(toutes)
+            ecrire(self._chemin('reglages.json'), self.reglages)
+            self.oublier_bilans()
+
     def etat(self):
         """Tout ce dont la page a besoin, sauf le détail des parties."""
         with self.verrou:
@@ -377,13 +467,19 @@ class Coach:
             if not self.pseudo or not self.historique:
                 return e
             etapes, analysees = stats.paliers(self.historique), [p for p in self.parties.values() if p['compte']]
-            e.update(maj=self.guet.vu, courbe=stats.courbes(self.historique), paliers=etapes, disc={}, conseils={}, date=self.ecrits.get('date'), trouves=self.trouves)
+            e.update(maj=self.guet.vu, courbe=stats.courbes(self.historique), paliers=etapes, disc={}, conseils={},
+                     reste=0 if self.occupe else len(self._interrompues()), duree=self.reglages.get('duree', DUREE), date=self.ecrits.get('date'), trouves=self.trouves)
             for c in stats.CADENCES:
                 niveau = stats.niveau(self.historique, c, etapes)
                 if niveau:
-                    bilan, score = stats.bilan(analysees, c), stats.score(self.historique, c)
+                    toutes, analysables = self.reglages.get('toutes', True), self._analysables(c)
+                    if c not in self._bilans:
+                        self._bilans[c] = stats.bilan(analysees, c, toutes)
+                    bilan = self._bilans[c]
+                    score = stats.score(self.historique, c, bilan['du'] if bilan and toutes else math.inf)
                     a_analyser = self.dernieres(c)
                     e['disc'][c] = dict(bilan or {'n': 0}, score=score, a_analyser=len(a_analyser), a_refaire=sum(i in self.parties for i in a_analyser), **niveau)
+                    e['disc'][c].update(toutes=toutes, fenetre=stats.FENETRE[c], analysables=len(analysables), analysees=sum(self._a_jour(h['id']) for h in analysables))
                     e['disc'][c]['controle'] = chesscom.cadence(niveau['controle'])
                     ecrits = self.ecrits.get('disc', {}).get(c)
                     e['conseils'][c] = dict(ecrits, main=True) if ecrits else conseils.conseils(bilan, score, c) if bilan else None

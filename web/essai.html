@@ -123,7 +123,7 @@ async function fiche(id) {
 }
 // Ce que donne l'analyse de la partie de l'Opéra. À remplacer quand une règle ou un effort change : l'essai affiche alors la nouvelle.
 const EMPREINTE = '8b07187f8779';
-const sur = navigator.userAgent.match(/iPhone|Firefox|Chrome|Safari/)[0];
+const sur = navigator.userAgent.match(/iPhone|Android|Firefox|Chrome|Safari/)[0];
 
 async function essayer() {
   await envoyer('/ordre', {coupures: ['sw.js', 'travail.js']});      // sans sw.js, rien ne reste sur l'appareil
@@ -131,6 +131,20 @@ async function essayer() {
   if (sur === 'iPhone') await etape('L’installation passe avant tout, une seule fois', async () => {
     await f.jusqua(() => f.dit('#vue').includes('Sur l’écran d’accueil'));      // rien n'est encore téléchargé
     if (f.dit('#vue').includes('En voir plus') !== parseFloat(navigator.userAgent.match(/Version\/(\S+)/)[1]) >= 27) throw Error('le guide ne suit pas la version d’iOS');
+    f.$('#continuer').click();
+  });
+  if (sur === 'Android') await etape('L’installation passe avant tout, avec un seul bouton', async () => {
+    const page = () => f.cadre.contentWindow;
+    await f.jusqua(() => f.$('#ajouter'));      // rien n'est encore téléchargé
+    const inviter = outcome => page().dispatchEvent(Object.assign(new Event('beforeinstallprompt'), {prompt: async () => ({outcome})}));
+    if (page().navigator.install) Object.defineProperty(page().navigator, 'install', {value: undefined});
+    inviter('dismissed');
+    f.$('#ajouter').click();
+    await f.jusqua(() => !f.$('#ajouter').disabled);
+    if (f.dit('h1') === 'C’est fait') throw Error('elle croit être installée après un refus');
+    f.$('#ajouter').click();
+    setTimeout(() => inviter('accepted'), 500);      // l'invitation arrive parfois après le clic
+    await f.jusqua(() => f.dit('h1') === 'C’est fait');
     f.$('#continuer').click();
   });
   await etape('Une coupure pendant le premier téléchargement est dite', async () => {
@@ -157,7 +171,7 @@ async function essayer() {
     const doigt = matchMedia('(pointer: coarse)').matches, pret = f.$('[name=pseudo]') === f.cadre.contentDocument.activeElement;
     if (doigt === pret) throw Error(doigt ? 'le clavier sort tout seul, et la page glisse sous le doigt' : 'il faut cliquer avant de taper son pseudo');
   });
-  if (sur !== 'iPhone') await etape('L’installation est proposée, une seule fois', async () => {
+  if (!['iPhone', 'Android'].includes(sur)) await etape('L’installation est proposée, une seule fois', async () => {
     // Un Chrome sans navigator.install() prévient la page, mais jamais dans un cadre comme ici : on le fait à sa place.
     if (sur === 'Chrome' && !navigator.install) f.cadre.contentWindow.dispatchEvent(new Event('beforeinstallprompt'));
     await f.jusqua(() => f.dit('#installer').includes({Firefox: 'Chrome ou Edge', Chrome: 'Installe le coach', Safari: 'Ajouter au Dock'}[sur]));
@@ -219,6 +233,24 @@ async function essayer() {
     await f.recharger();
     await f.jusqua(() => f.parties() === 4 && f.dit('#p1').includes('Précision'));
   });
+  await etape('Une longue analyse reprend après une fermeture', async () => {
+    f.$('[data-vue=bilan]').click();
+    await f.jusqua(() => f.$('#vue [data-vue=analyses]'));
+    f.$('#vue [data-vue=analyses]').click();
+    const champ = f.$('#nombre');
+    champ.value = '2';
+    champ.dispatchEvent(new Event('input', {bubbles: true}));
+    if (f.dit('#lancer') !== 'Analyser 2 parties') throw Error(`le bouton dit : « ${f.dit('#lancer')} »`);
+    f.$('#lancer').click();
+    await f.jusqua(() => f.dit('#lot h2') === '0 partie analysée sur 2');
+    await consulter();
+    await jusqua(() => resultat(fichiers('readonly').count('/donnees/joueurs/joueur/file.json')));
+    await f.recharger();
+    await f.jusqua(() => f.$('#reprendre'));
+    f.$('#reprendre').click();
+    await f.jusqua(() => [3, 4].every(id => f.dit('#p' + id).includes('Précision')));
+    if (f.$('#reprendre')) throw Error('la page propose encore de reprendre');
+  });
   if (sur === 'iPhone') await etape('Installé, le coach montre les licences sans se quitter', async () => {
     Object.defineProperty(f.cadre.contentWindow.navigator, 'standalone', {value: true});
     f.$('#roue').click();
@@ -230,6 +262,8 @@ async function essayer() {
     await envoyer('/ordre', {partie: true});
     await f.recharger();
     await f.jusqua(() => f.parties() === 5);
+    await consulter();
+    await jusqua(async () => JSON.parse(new TextDecoder().decode((await resultat(fichiers('readonly').get('/donnees/joueurs/joueur/historique.json'))).contents)).length === 5);      // enregistrée : la suite s'ouvre sans chess.com
   });
   await etape('Le coach s’ouvre sans connexion', async () => {
     await envoyer('/ordre', {panne: true});
@@ -260,24 +294,14 @@ async function essayer() {
     const versions = ['.marque', 'h1'].map(ou => f.dit(ou).includes('version 2') ? 2 : 1);      // un texte de index.html, un autre de parties.js
     if (versions.includes(1)) throw Error(`version ${versions.join(' et ')}`);
   });
-  await etape('Les données des premières versions pour Android sont reprises', async () => {
-    await fiche(1);
-    const anciennes = {};
-    for (const nom of await resultat(fichiers('readonly').getAllKeys())) {
-      if (nom.endsWith('.json')) anciennes[nom.slice('/donnees/'.length)] = new TextDecoder().decode((await resultat(fichiers('readonly').get(nom))).contents);
-    }
-    await nettoyer();
-    localStorage.setItem('anciennes', JSON.stringify(anciennes));
-    await envoyer('/ordre', {version: 2});      // une version qui se croit dans cette application (essayer.py)
-    f = new Fenetre();
-    await f.jusqua(() => f.parties() === 5 && f.dit('#p1').includes('Précision'));
-    await fiche(1);
-    if (!localStorage.getItem('anciennes')) throw Error('elles sont effacées avant d’être à l’abri');
-    await f.recharger();
-    await f.jusqua(() => f.parties() === 5 && f.dit('#p1').includes('Précision'));
-    await jusqua(() => !localStorage.getItem('anciennes'));
-  });
   await etape('« Actualiser » charge jusqu’à ce que chess.com réponde du neuf', async () => {
+    await envoyer('/ordre', {version: 2});      // une version qui accepte de fausses réponses (essayer.py)
+    await f.recharger();
+    await jusqua(async () => (await gardien()).waiting);
+    f.fermer();
+    await attendre(1000);
+    f = new Fenetre();
+    await f.jusqua(() => f.parties() === 5);
     const bouton = () => f.$('#maj').classList.contains('va');
     await f.jusqua(() => !bouton());
     f.cadre.contentWindow.reponses = [{etat: 'copies', dans: 3, jusqua: Date.now() / 1000 - 600, finie: null}];      // essayer.py : la page les reçoit à la place des vraies

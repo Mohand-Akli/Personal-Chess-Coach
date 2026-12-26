@@ -97,6 +97,10 @@ main > .wrap { gap: clamp(22px, 2.6vw, 34px); }
 .pied { padding-top: 16px; border-top: 1px solid var(--trait); }
 .pg { display: block; height: 7px; max-width: 340px; margin-top: 7px; overflow: hidden; border-radius: 4px; background: var(--creux); }
 .pg i { display: block; height: 100%; border-radius: 4px; background: var(--vert); }
+.jauges { display: grid; gap: 14px; }
+.jauge .ic { vertical-align: middle; margin-right: 8px; }
+.jauge .pg { max-width: none; }
+.autre { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 
 /* ---- en-tête et tuiles des cadences ---- */
 .top { padding: 18px max(3vw, 14px) 14px; }
@@ -149,8 +153,9 @@ nav { position: sticky; top: 0; z-index: 6; border-block: 1px solid var(--trait)
 /* ---- accueil et réglages ---- */
 .form { display: grid; gap: 8px; }
 .form label { margin-top: 8px; font-weight: 700; }
-.form input { width: 100%; min-height: 48px; padding: 10px 14px; border: 2px solid var(--trait); border-radius: 8px; background: var(--nuit); color: inherit; font: inherit; }
-.form input:focus { border-color: var(--cyan); outline: 0; }
+.form input, .autre input { width: 100%; min-height: 48px; padding: 10px 14px; border: 2px solid var(--trait); border-radius: 8px; background: var(--nuit); color: inherit; font: inherit; }
+.autre input { width: 110px; }
+.form input:focus, .autre input:focus { border-color: var(--cyan); outline: 0; }
 .form div { margin-top: 8px; }
 .form .rang { display: flex; gap: 8px; margin-top: 4px; }
 .rang input { flex: 0 1 320px; }

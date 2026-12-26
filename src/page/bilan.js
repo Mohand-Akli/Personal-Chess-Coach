@@ -1,5 +1,5 @@
 // « Mon bilan » : tes résultats, ta précision, ta courbe et tes étiquettes dans une cadence.
-import {$, CADENCES, COMPTEES, ETIQUETTES, NOMS, S, badge, barres, icone, jour, nombre, parties, pendule, pluriel, poser, propre, proposerAnalyses} from './commun.js';
+import {$, CADENCES, COMPTEES, ETIQUETTES, NOMS, S, badge, barres, choixPortee, icone, jour, nombre, parties, pendule, pluriel, poser, propre, proposerAnalyses} from './commun.js';
 import {COLONNES} from './partie.js';
 
 // La comparaison entre tes dernières parties (20 en général) et celles d'avant. « bas » : un chiffre qui doit baisser.
@@ -24,8 +24,8 @@ export function dessiner() {
     if (d.pendule_d[0] != null) chiffres.push(chiffre(pendule(d.pendule_d[0]), 'encore à ta pendule quand tu perds (médiane)'));
   }
   poser($('#vue'), `<div class="wrap">
-    <div class="bx"><h1>${icone(c)}${t.titre || `Ton bilan en ${c}`}</h1>${t.texte.map(p => `<p>${p}</p>`).join('')}</div>
-    ${proposerAnalyses(c, d)}
+    <div class="bx"><h1>${icone(c)}${t.titre || `Ton bilan en ${c}`}</h1>${t.texte.map(p => `<p>${p}</p>`).join('')}${choixPortee(d)}</div>
+    ${proposerAnalyses(c, d) || plusDeParties(c, d)}
     <div class="figs">${chiffres.join('')}</div>
     <div class="two">
       <div class="bx"><h2>Tes victoires selon ta couleur</h2>${barres([['Avec les Blancs', s.blancs.pct], ['Avec les Noirs', s.noirs.pct]], ' %', 0, 100)}
@@ -36,11 +36,15 @@ export function dessiner() {
     <div class="bx"><h2>Ton classement</h2><div class="cvb"><svg id="courbe" role="img" aria-label="Courbe de ton Elo dans chaque cadence"></svg><div id="bulle"></div></div></div>
     ${d.n ? details(d, t) : ''}
     <p class="sm mut pied">Ton Elo et tes victoires suivent toutes tes parties classées.
-      ${d.n ? `La précision, les étiquettes et les fautes suivent tes ${d.n > 1 ? `${d.n} dernières ${parties(c)} analysées, du ${jour(d.du)} au ${jour(d.au)}` : 'parties analysées'}.` : ''}
+      ${d.n ? `La précision, les étiquettes et les fautes suivent tes ${d.n > 1 ? `${d.n} ${d.toutes ? '' : 'dernières '}${parties(c)} analysées, du ${jour(d.du)} au ${jour(d.au)}` : 'parties analysées'}.` : ''}
       ${S.etat.exclus.length ? `Les parties contre ${propre(S.etat.exclus.join(', '))} ne comptent pas.` : ''}
       Les étiquettes suivent les règles publiées par chess.com. La précision est une estimation réglée sur ses chiffres officiels. ${signature()}</p></div>`);
   courbe();
 }
+
+// Le chemin vers « Compléter ton bilan », tant qu'il reste des parties à analyser.
+const plusDeParties = (c, d) => d.analysees >= d.analysables ? '' : `<div class="boite rangee"><p><b>${d.analysees} de tes ${d.analysables} ${parties(c)} sont analysées.</b> Plus il y en a, plus ton bilan est complet.</p>
+  <button type="button" class="b1" data-vue="analyses">Analyser plus de parties</button></div>`;
 
 const selonFautes = ([nom, v, n, d]) => {
   const part = (classe, x) => x ? `<i class="${classe}" style="flex:${x}">${x}</i>` : '';

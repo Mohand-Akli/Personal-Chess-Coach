@@ -27,7 +27,7 @@ def demarrer(donnees, echange, avance, stockfish, coeurs, client=chesscom):
         tache = asyncio.ensure_future(mener(travail, stockfish, nombre))
         travaux.add(tache)
         tache.add_done_callback(travaux.discard)
-    coach.lancer, coach.variante.reveil = lancer, asyncio.Event()
+    coach.lancer, coach.variante.reveil, coach.reveil = lancer, asyncio.Event(), asyncio.Event()
 
 
 def repondre(chemin, contenu=None):
@@ -142,6 +142,9 @@ async def mener(travail, stockfish, nombre):
                     reponse = await equipe.evaluer_tout(*etape) if etape[0] else []
                 suite = functools.partial(travail.send, reponse)
             except Exception as e:
+                if equipe:      # l'un d'eux est peut-être en panne : la suite aura une équipe neuve
+                    equipe.fermer()
+                    equipe = None
                 suite = functools.partial(travail.throw, e)
     finally:
         if equipe:

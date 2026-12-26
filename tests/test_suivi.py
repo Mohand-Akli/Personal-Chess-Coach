@@ -463,15 +463,104 @@ class FileDAnalyses(AvecUnCoach):
         attendre(lambda: not self.coach.occupe)
         self.assertEqual(list(self.coach.parties), ['3'])
 
-    def test_une_partie_illisible_ne_bloque_pas_la_suite(self):
+    def test_une_partie_illisible_se_dit_quand_elle_est_seule(self):
+        self.feu_vert.set()
+        self.coach.demander(['2'])
+        attendre(lambda: not self.coach.occupe)
+        self.assertEqual(self.coach.avancement()['erreur'], 'partie illisible')
+
+    def test_une_partie_illisible_est_sautee_au_milieu_des_autres(self):
         self.feu_vert.set()
         self.coach.demander(['2', '1'])
         attendre(lambda: not self.coach.occupe)
-        self.assertEqual(self.coach.avancement()['erreur'], 'partie illisible')
-        self.coach.demander(['1'])
+        fin = self.coach.avancement()
+        self.assertNotIn('erreur', fin)
+        self.assertEqual((fin['faites'], fin['sautees'], list(self.coach.parties)), (1, 1, ['1']))
+        self.assertEqual(self.coach.a_faire(), ['4', '3'])      # elle n'est plus proposée
+
+    def test_choisir_combien_de_parties(self):
+        def demander(**q):
+            return demandes.repondre(self.coach, '/api/analyser', json.dumps(q))
+        self.feu_vert.set()
+        self.coach.demander(['4'])
         attendre(lambda: not self.coach.occupe)
-        self.assertNotIn('erreur', self.coach.avancement())
-        self.assertIn('1', self.coach.parties)
+        for nombre in (0, -5, 'dix', 2.5, True, None):
+            with self.subTest(nombre=nombre):
+                self.assertEqual(demander(nombre=nombre)[0], 400)
+        self.feu_vert.clear()
+        self.assertEqual(demander(nombre=1)[1]['file'], ['3'])      # les plus récentes qui ne sont pas encore analysées
+        self.coach.arreter()
+        attendre(lambda: not self.coach.occupe)
+        self.assertEqual(demander(nombre=1000, cadence='blitz')[1]['file'], ['3', '2', '1'])
+        d = self.coach.etat()['disc']['blitz']
+        self.assertEqual((d['analysees'], d['analysables']), (1, 4))
+
+    def test_fermer_au_milieu_puis_reprendre(self):
+        self.coach.demander(['4', '3', '1'])
+        attendre(lambda: self.commencees)
+        rouvert = Coach(self.dossier, self.client)
+        self.addCleanup(rouvert.arreter)
+        self.assertEqual(rouvert.etat()['reste'], 3)
+        self.assertEqual(demandes.repondre(rouvert, '/api/analyser', '{"reprendre": true}')[1]['file'], ['4', '3', '1'])
+        self.assertEqual(rouvert.etat()['reste'], 0)      # elles sont en route
+        self.feu_vert.set()
+        attendre(lambda: not self.coach.occupe and not rouvert.occupe)
+        self.assertEqual(Coach(self.dossier, self.client).etat()['reste'], 0)
+
+    def test_arreter_n_invite_pas_a_reprendre(self):
+        self.coach.demander(['4', '3', '1'])
+        attendre(lambda: self.commencees)
+        self.coach.arreter()
+        attendre(lambda: not self.coach.occupe)
+        self.assertEqual(Coach(self.dossier, self.client).etat()['reste'], 0)
+
+    def test_une_coupure_fait_patienter_les_longues_analyses(self):
+        self.feu_vert.set()
+        self.coach.guet.recents.clear()
+        self.client.gardees.clear()
+        self.client.pannes = 1000
+        self.coach.demander(['4', '3'])
+        attendre(lambda: self.coach.avancement().get('coupure'))
+        self.assertTrue(self.coach.occupe)
+        self.client.pannes = 0
+        self.coach.reveil.set()      # la fin de l'attente
+        attendre(lambda: not self.coach.occupe)
+        fin = self.coach.avancement()
+        self.assertEqual((fin['faites'], sorted(self.coach.parties)), (2, ['3', '4']))
+        self.assertNotIn('coupure', fin)
+
+    def test_arreter_pendant_une_coupure(self):
+        self.coach.guet.recents.clear()
+        self.client.gardees.clear()
+        self.client.pannes = 1000
+        self.coach.demander(['4', '3'])
+        attendre(lambda: self.coach.avancement().get('coupure'))
+        self.coach.arreter()
+        attendre(lambda: not self.coach.occupe)
+        self.assertEqual(self.coach.parties, {})
+
+    def test_un_stockfish_en_panne_n_ecarte_aucune_partie(self):
+        def panne(*tout):
+            raise RuntimeError('Stockfish ne démarre pas')
+            yield
+        with mock.patch.object(analyse, 'analyser', panne):
+            self.coach.demander(['4', '3', '2', '1'])
+            attendre(lambda: not self.coach.occupe)
+        self.assertEqual(self.coach.avancement()['erreur'], 'Stockfish ne démarre pas')
+        self.assertEqual((self.coach.a_faire(), self.coach.etat()['reste']), (['4', '3', '2', '1'], 4))
+
+    def test_le_bilan_porte_sur_toutes_les_parties_ou_les_dernieres(self):
+        self.feu_vert.set()
+        self.coach.demander(['4', '3', '1'])
+        attendre(lambda: not self.coach.occupe)
+        with mock.patch.dict('src.stats.FENETRE', blitz=2):
+            self.coach.oublier_bilans()
+            d = self.coach.etat()['disc']['blitz']
+            self.assertEqual((d['n'], d['score']['n'], d['toutes']), (3, 4, True))
+            demandes.repondre(self.coach, '/api/portee', '{"toutes": false}')
+            d = self.coach.etat()['disc']['blitz']
+            self.assertEqual((d['n'], d['score']['n'], d['toutes']), (2, 2, False))
+            self.assertFalse(Coach(self.dossier, self.client).etat()['disc']['blitz']['toutes'])      # gardé
 
     def test_pas_de_changement_de_joueur_pendant_une_analyse(self):
         self.coach.demander(['4'])

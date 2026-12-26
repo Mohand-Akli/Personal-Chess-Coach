@@ -14,7 +14,7 @@ This application turns your chess.com games into a personal chess coach that run
 <a href="https://mohand-akli.github.io/Personal-Chess-Coach/">
 <img src="https://img.shields.io/badge/Install_on_iPhone_or_iPad-234669?style=for-the-badge&logo=apple&logoColor=white" alt="Install on iPhone or iPad" height="42" />
 </a>
-<a href="https://github.com/Mohand-Akli/Personal-Chess-Coach/releases/latest/download/coach-echecs.apk">
+<a href="https://mohand-akli.github.io/Personal-Chess-Coach/">
 <img src="https://img.shields.io/badge/Install_on_Android-4B7399?style=for-the-badge&logo=android&logoColor=white" alt="Install on Android" height="42" />
 </a>
 
@@ -43,7 +43,7 @@ This application turns your chess.com games into a personal chess coach that run
 - A chess.com username with public bullet, blitz or rapid games
 - On a computer: Mac, Windows or Linux, with a recent version of Chrome, Edge or Safari
 - On an iPhone or iPad: iOS 16.4 or newer
-- On an Android phone: Android 8 or newer
+- On an Android phone or tablet: a recent version of Chrome
 
 Nothing else to install: Stockfish, the free chess engine, is inside the app.
 
@@ -57,6 +57,7 @@ Nothing else to install: Stockfish, the free chess engine, is inside the app.
 - **Brilliant Moves:** Recognize a real sacrifice, even when the piece can only be taken later or the opponent does better to leave it (`analyse.py`).
 - **Plain-Language Explanations:** Say why a move is a mistake, what the opponent could answer and which question would have avoided it (`explications.py`).
 - **Three Separate Reports:** Follow your rating, win rate, accuracy, clock and serious mistakes in bullet, blitz and rapid, never mixed together (`stats.py`).
+- **As Many Games as You Want:** Choose how many games to analyze, from 20 to every game you ever played. The coach says how long it will take, waits when the connection drops, and offers to resume if you close it (`analyses.js`, `suivi.py`).
 - **Mistake Trainer:** Replay your own serious mistakes on the board, sorted by type: play the move you should have found, and try again until you get it (`erreurs.js`).
 - **Rating Milestones:** Aim for the next 100 points in bullet, then blitz, then rapid, and watch a pawn walk toward the milestone. The next goal appears as soon as one is passed, and a passed milestone stays passed (`stats.py`).
 - **Automatic Advice:** Get a training plan, four questions to ask before each move and measurable goals, computed from your own numbers with simple rules, without any AI service (`conseils.py`).
@@ -67,13 +68,11 @@ Nothing else to install: Stockfish, the free chess engine, is inside the app.
 ## Project Structure
 ```text
 ├── .github/workflows/
-│   ├── android.yml        # Builds the Android app
 │   ├── site.yml           # Tries the web app in real browsers, then publishes it
 │   └── tests.yml          # Runs the tests on Linux and Windows
 ├── .gitignore
 ├── LICENSE
 ├── README.md
-├── android/               # Android app: a window on the web app
 ├── docs/                  # Screenshots
 ├── src/
 │   ├── __init__.py
@@ -124,20 +123,17 @@ You can also use the page without installing anything. In other browsers:
 
 ### On an Android phone
 
-You can install the coach from its page in Chrome, like on a computer, or with an APK file, which opens the same app:
-
-1. On your phone, download [coach-echecs.apk](https://github.com/Mohand-Akli/Personal-Chess-Coach/releases/latest/download/coach-echecs.apk), or scan this code:
-
-   <img src="docs/qr.png" alt="QR code of the download link" width="180">
-
-2. Open the file. The first time, Android asks you to allow your browser to install apps.
-3. Tap **Install**, open **Coach échecs** and type your chess.com username.
+1. In Chrome, open **[mohand-akli.github.io/Personal-Chess-Coach](https://mohand-akli.github.io/Personal-Chess-Coach/)**, or scan the code above.
+2. Tap **Installer**, and confirm. There is no file to download.
+3. Open **Coach échecs** from your home screen and type your chess.com username.
 
    <img src="docs/phone.png" alt="The coach on a phone: the list of games and the review of a game" width="480">
 
 ## Usage
 
 Open the coach and type your chess.com username: it reads all your games. Then click a game to analyze it, which takes about 20 seconds on a recent computer, or, the first time, let the coach analyze your last 20 games in one go.
+
+For a more complete report, open **Mon bilan** and click **Analyser plus de parties**. Choose a number, even 1,000, and leave the computer on with the coach open: count about 5 to 6 hours for 1,000 games. The report grows with each game, and can cover all your analyzed games or only the latest.
 
 The page has five tabs:
 - **Mes parties:** your games. Click one to open its review.
@@ -161,9 +157,9 @@ After a game, come back to the coach: your new game appears by itself. The **Act
 - **iPhone and iPad:** Apple does not let a web page install itself, so the page shows the steps for your version of iOS. The installed app has its own data: deleting its icon deletes your analyses. An analysis pauses when you leave the app or when the display turns off. From iOS 18.4, the app keeps the display on until the analysis is done. This version has been tried on simulated iPhones and iPads, not yet on a real one.
 - **Estimates:** chess.com does not publish its formulas. The accuracy was tuned on 209 games with official figures, and is about 4 points away from them on average. The labels follow the [rules published by chess.com](https://support.chess.com/en/articles/8572705-how-are-moves-classified-what-is-a-blunder-or-brilliant-etc), and are tuned to match the overview it shows at the end of a game, with the same engine, Stockfish 19 Lite. On 36 games, about 4 labels per game differ. They cannot all match: opening the same overview twice on chess.com already changes about 3 labels, and its full review does not always agree with its overview either. When a game has already been reviewed on chess.com, the coach shows the official accuracy.
 - **Several devices:** They give the same labels, but do not share their analyses: each one keeps its own.
-- **Android app:** It opens the web app, keeps the display on during an analysis and brings over the data of versions 1.0 to 1.2. Uninstalling it deletes its analyses, and an analysis pauses when you leave it. To build it, open the `android` folder in Android Studio, or run `sh gradlew assembleDebug` inside it (`gradlew.bat assembleDebug` on Windows). It needs a JDK 17 or newer and the Android SDK.
+- **Android:** An analysis pauses when you leave the app. The installed app shares its data with Chrome: clearing the data of the site there also deletes your analyses. Versions 1.0 to 1.2, which came as an APK file, are no longer updated.
 - **Building the app:** Run `python3 web/construire.py`, then `python3 -m http.server -d web/site` and open `http://localhost:8000`. It downloads [Pyodide](https://pyodide.org), which runs Python in a browser, and [Stockfish.js](https://github.com/nmrugg/stockfish.js), and checks both.
-- **Tests:** Run `python3 -m unittest`. To try the app in a real browser, run `python3 web/essayer.py chrome` (or `edge`, `firefox`, `safari`, or `iphone`, which is Chrome posing as an iPhone): it goes through the first launch, an analysis whose labels must be the expected ones, a start without a connection and an update.
+- **Tests:** Run `python3 -m unittest`. To try the app in a real browser, run `python3 web/essayer.py chrome` (or `edge`, `firefox`, `safari`, or `iphone` and `android`, which are Chrome posing as a phone): it goes through the first launch, an analysis whose labels must be the expected ones, a start without a connection and an update.
 - **Screenshots:** They show the Opera Game, played by Paul Morphy in 1858, and an imaginary player.
 - This project is not affiliated with chess.com or Stockfish.
 
