@@ -89,17 +89,17 @@ class PremieresAnalyses(unittest.TestCase):
         self.assertNotEqual(conseils(bilan(n=10, etude=fautes(prise=5, roi=3)), self.score(), 'blitz')['titre'], 'Ton bilan en blitz')
 
     def test_ton_moment_fragile_attend_dix_parties(self):
-        etude = {'n': 8, 'familles': dict(dict.fromkeys(stats.FAMILLES, 0), position=8), 'phases': [[nom, taux] for (nom, _), taux in zip(stats.PHASES, (2, 4, 9))]}
+        etude = {'n': 8, 'familles': dict(dict.fromkeys(stats.FAMILLES, 0), position=8), 'fragile': [2, 9, 3.2]}
         for n, dit in ((3, False), (10, True)):
             with self.subTest(n=n):
                 b = bilan(n=n, elo=2200, gachees=0, au_temps=0, selon=[], etude=etude, pendule_d=(None, None), sortie={'blancs': 55, 'noirs': 52})
                 t = nu(conseils(b, self.score(), 'blitz')['texte'])
-                self.assertEqual(('Ton moment fragile' in t, 'surtout en finale' in t), (dit, dit))
+                self.assertEqual(('Ton moment fragile, c’est la finale : 9,0 % de tes coups y sont des fautes graves, contre 3,2 % dans le reste de la partie.' in t, 'surtout en finale' in t), (dit, dit))
 
     def test_une_faute_se_detache_ou_ne_s_annonce_pas(self):
         """Deux contre deux, elle changerait à la partie suivante. Sous 1600, une position qui s'abîme ne compte pas : une pièce perdue passe avant."""
         def dit(n=5, elo=600, **vues):
-            c = conseils(bilan(n=n, elo=elo, gachees=0, au_temps=0, selon=[], etude=dict(fautes(**vues), phases=[['', 3]] * 3), pendule_d=(None, None)), self.score(), 'blitz')
+            c = conseils(bilan(n=n, elo=elo, gachees=0, au_temps=0, selon=[], etude=dict(fautes(**vues), fragile=None), pendule_d=(None, None)), self.score(), 'blitz')
             return ['à corriger en premier' in nu(textes) for textes in (c['texte'], c['plan']['moment'])] + [c['titre'] != 'Ton bilan en blitz']
         for vues, attendu in (({'prise': 2, 'tactique': 2, 'cadeau': 1, 'roi': 2}, False), ({'prise': 2, 'tactique': 1, 'cadeau': 1, 'roi': 1}, False), ({'prise': 3, 'tactique': 3}, False),
                               ({'prise': 3, 'tactique': 2}, True), ({'prise': 3, 'position': 3}, True), ({'prise': 3, 'position': 3, 'elo': 2200}, False), ({'prise': 4, 'position': 3, 'elo': 2200}, True)):
@@ -109,7 +109,7 @@ class PremieresAnalyses(unittest.TestCase):
 
     def test_l_entrainement_suit_ce_qui_est_sur(self):
         def travail(n, **vues):
-            etude = dict(fautes(**vues), phases=[[nom, taux] for (nom, _), taux in zip(stats.PHASES, (2, 4, 9))])
+            etude = dict(fautes(**vues), fragile=[2, 9, 3.2])
             return dict(conseils(bilan(n=n, elo=600, etude=etude), self.score(), 'blitz')['plan']['cols'])['À l’entraînement']
         dose = 'Tes propres fautes : fais ta dose du jour dans « M’entraîner ».'
         self.assertEqual(travail(5, prise=2, tactique=2, roi=1), [dose])      # aucune faute ne domine, et c'est trop tôt pour parler de tes finales
@@ -225,14 +225,14 @@ class SelonTonNiveau(unittest.TestCase):
 
     def test_ou_la_position_s_abime(self):
         """Presque tous les joueurs forts ont ce défaut : ce qui les distingue, c'est le moment."""
-        def fort(*phases):
-            etude = {'seuil': 10, 'n': 12, 'familles': dict(dict.fromkeys(stats.FAMILLES, 0), position=9, cadeau=3), 'phases': [[nom, taux] for (nom, _), taux in zip(stats.PHASES, phases)]}
+        def fort(fragile):
+            etude = {'seuil': 10, 'n': 12, 'familles': dict(dict.fromkeys(stats.FAMILLES, 0), position=9, cadeau=3), 'fragile': fragile}
             c = conseils(bilan(elo=2200, gachees=0, au_temps=0, etude=etude), score(), 'blitz')
             return c['titre'], nu(c['texte']), nu(c['plan']['moment'])
-        for phases, titre, ou in (((2, 3, 8), 'En blitz, ta position s’abîme en finale', 'surtout en finale'), ((9, 3, 0), 'En blitz, ta position s’abîme dans l’ouverture', 'surtout dans l’ouverture'),
-                                  ((4, 5, 4), 'En blitz, ta position s’abîme peu à peu', 'tes chances chutent. C’est le cas de 9 de tes 12 fautes, petites et grandes.')):
-            with self.subTest(phases=phases):
-                vu = fort(*phases)
+        for fragile, titre, ou in (([2, 8, 2.6], 'En blitz, ta position s’abîme en finale', 'surtout en finale'), ([0, 9, 2], 'En blitz, ta position s’abîme dans l’ouverture', 'surtout dans l’ouverture'),
+                                   (None, 'En blitz, ta position s’abîme peu à peu', 'tes chances chutent. C’est le cas de 9 de tes 12 fautes, petites et grandes.')):
+            with self.subTest(fragile=fragile):
+                vu = fort(fragile)
                 self.assertEqual(vu[0], titre)
                 self.assertIn(ou, vu[1])
                 self.assertIn('La faute à corriger en premier : rien ne tombe tout de suite', vu[2])
@@ -242,10 +242,17 @@ class SelonTonNiveau(unittest.TestCase):
         """Sous 1600, une pièce perdue passe avant une position qui s'abîme, sauf si elle est l'exception."""
         def titre(cadeau, position):
             familles = dict(dict.fromkeys(stats.FAMILLES, 0), cadeau=cadeau, position=position)
-            return conseils(bilan(elo=1200, etude={'n': cadeau + position, 'familles': familles, 'phases': [['', 3]] * 3}), score(), 'blitz')['titre']
+            return conseils(bilan(elo=1200, etude={'n': cadeau + position, 'familles': familles, 'fragile': None}), score(), 'blitz')['titre']
         self.assertEqual(titre(3, 6), 'En blitz, tu passes à côté de gains')
         self.assertEqual(titre(1, 6), 'En blitz, ta position s’abîme peu à peu')
         self.assertEqual(titre(0, 6), 'En blitz, ta position s’abîme peu à peu')
+
+    def test_une_force_se_detache_ou_ne_s_annonce_pas(self):
+        def forces(prec, graves):
+            b = bilan(n=20, prec=75, prec_lui=70, graves=1, graves_lui=2, punies=(0, 0), sauvees=0, sortie={'blancs': 45, 'noirs': 45}, pendule_v=(None, None), face_a_lui={'prec': prec, 'graves': graves})
+            return [titre for titre, _ in conseils(b, score(), 'blitz')['forces']]
+        self.assertEqual(forces(0, 0), [])
+        self.assertEqual(forces(1, -1), ['Tu joues plus juste que tes adversaires.', 'Tu fais moins de fautes graves qu’eux.'])
 
     def test_le_roque(self):
         def dit(fois):

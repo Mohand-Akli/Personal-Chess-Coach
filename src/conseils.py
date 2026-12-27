@@ -69,11 +69,6 @@ def pluriel(n, mot):
     return '%d %s%s' % (n, mot, 's' if n > 1 else '')
 
 
-def notable(graves):
-    """À partir de quel écart un nombre de fautes graves par partie a vraiment changé. Sur vingt parties, le hasard en donne à peu près autant."""
-    return max(.1, min(.3, .21 * math.sqrt(graves)))
-
-
 def conseils(b, s, cadence):
     """Les textes d'une cadence, refaits à chaque nouvelle partie. b : stats.bilan, ou None tant que rien n'est analysé. s : stats.score."""
     titre, fautes = 'Ton bilan en %s' % cadence, {}
@@ -103,9 +98,8 @@ def _defaut(b, famille):
     """Ta faute à corriger en premier : un titre, et une phrase avec ses chiffres. Un joueur fort fait trop peu de fautes graves : les plus légères comptent aussi.
     Presque tous laissent leur position s'abîmer : ce qui les distingue, c'est le moment."""
     e, (titre, phrase) = b['etude'], DEFAUT[famille]
-    taux = [p[1] for p in e['phases']]
-    if famille == 'position' and b['n'] >= ASSEZ and max(taux) >= 1.3 * sorted(taux)[-2]:
-        ou = EN[taux.index(max(taux))]
+    if famille == 'position' and b['n'] >= ASSEZ and e['fragile']:
+        ou = EN[e['fragile'][0]]
         titre, phrase = 'ta position s’abîme ' + ou, '%s, surtout %s' % (phrase, ou)
     return titre, '%s. C’est le cas de <b>%d de tes %d fautes%s.' % (phrase, e['familles'][famille], e['n'], ' graves</b>' if e['seuil'] == FAUTE_GRAVE else '</b>, petites et grandes')
 
@@ -121,12 +115,10 @@ def _chemin(s):
 
 
 def _selon_la_couleur(s):
-    """La couleur qui te réussit le mieux, si l'écart est net."""
-    w, n = s['blancs'], s['noirs']
-    if min(w['n'], n['n']) < 15 or abs(w['pct'] - n['pct']) < 12:
-        return None
-    fort, faible = (('Blancs', w), ('Noirs', n)) if w['pct'] > n['pct'] else (('Noirs', n), ('Blancs', w))
-    return 'Tu gagnes plus souvent avec les %s (%d %%) qu’avec les %s (%d %%).' % (fort[0], fort[1]['pct'], faible[0], faible[1]['pct'])
+    """La couleur qui te réussit le mieux, si l'une se détache."""
+    if s['couleur']:
+        fort, faible = (('Blancs', s['blancs']), ('Noirs', s['noirs']))[::s['couleur']]
+        return 'Tu gagnes plus souvent avec les %s (%d %%) qu’avec les %s (%d %%).' % (fort[0], fort[1]['pct'], faible[0], faible[1]['pct'])
 
 
 def _serie_noire(s):
@@ -183,22 +175,15 @@ def _valeur(b):
 
 
 def _progres(b, s):
-    """Où tu en es : ton Elo, et ce qui change dans tes dernières parties."""
-    t, recent, avant = _chemin(s) + ' ', b['recent'], b['avant']
-    if avant['n'] < 10 or None in (recent['prec'], avant['prec']):
-        return t.strip()
-    precision, fautes, ecart = recent['prec'] - avant['prec'], recent['graves'] - avant['graves'], notable(avant['graves'])
-    chiffres = 'précision %s, contre %s avant' % (nombre(recent['prec']), nombre(avant['prec']))
-    graves = '%s par partie, contre %s' % (nombre(recent['graves']), nombre(avant['graves']))
-    if precision >= 2 and fautes <= ecart:
-        t += 'Dans les %d dernières, tu joues plus juste : %s.' % (recent['n'], chiffres)
-    elif fautes <= -ecart:
-        t += 'Dans les %d dernières, tu fais moins de fautes graves : %s.' % (recent['n'], graves)
-    elif precision <= -2:
-        t += 'Dans les %d dernières, tu joues moins juste : %s.' % (recent['n'], chiffres)
-    elif fautes >= ecart:
-        t += 'Dans les %d dernières, tu fais plus de fautes graves : %s.' % (recent['n'], graves)
-    return t.strip()
+    """Où tu en es : ton Elo, et ce qui change vraiment dans tes dernières parties."""
+    recent, avant, precision, fautes = b['recent'], b['avant'], b['evolution']['prec'], b['evolution']['graves']
+    if precision and precision != fautes:
+        change = 'tu joues %s juste : précision %s, contre %s avant' % ('plus' if precision > 0 else 'moins', nombre(recent['prec']), nombre(avant['prec']))
+    elif fautes:
+        change = 'tu fais %s de fautes graves : %s par partie, contre %s' % ('plus' if fautes > 0 else 'moins', nombre(recent['graves']), nombre(avant['graves']))
+    else:
+        return _chemin(s)
+    return ('%s Dans les %d dernières, %s.' % (_chemin(s), recent['n'], change)).strip()
 
 
 def _constats(b, s, faute):
@@ -229,11 +214,10 @@ def _constats(b, s, faute):
         perdues.append((70, '<b>%d de tes %d dernières défaites</b> viennent d’une partie que tu as quittée. %s' % (quittees, connues, JUSQU_AU_BOUT)))
     comment, remede = _defaites(s)
     c += perdues or [(65 if remede else 40, (comment + ' ' + remede).strip())]
-    taux = [p[1] for p in b['etude']['phases']]
-    pire, mieux = taux.index(max(taux)), taux.index(min(taux))
-    if b['n'] >= ASSEZ and taux[mieux] and taux[pire] >= 1.5 * taux[mieux]:
-        c.append((50, 'Ton moment fragile, c’est <b>%s</b> : %s %% de tes coups y sont des fautes%s, contre %s %% dans %s.' % (
-            PHASES[pire], nombre(taux[pire]), ' graves' if b['etude']['seuil'] == FAUTE_GRAVE else '', nombre(taux[mieux]), PHASES[mieux])))
+    if b['n'] >= ASSEZ and b['etude']['fragile']:
+        phase, ici, ailleurs = b['etude']['fragile']
+        c.append((50, 'Ton moment fragile, c’est <b>%s</b> : %s %% de tes coups y sont des fautes%s, contre %s %% dans le reste de la partie.' % (
+            PHASES[phase], nombre(ici), ' graves' if b['etude']['seuil'] == FAUTE_GRAVE else '', nombre(ailleurs))))
     faibles = [(maj(camp), b['sortie'][camp]) for camp, seuil in (('blancs', 44), ('noirs', 40)) if b['sortie'][camp] is not None and b['sortie'][camp] < seuil]
     if b['n'] >= ASSEZ and faibles:
         c.append((75, 'Après 10 coups, il ne te reste en moyenne que %s. Regarde « Mon ouverture ».' % ' et '.join(
@@ -246,10 +230,10 @@ def _constats(b, s, faute):
 
 
 def _forces(b):
-    c, moi, lui = [], b['prec'], b['prec_lui']
-    if moi is not None and lui is not None and moi - lui >= 1.5:
-        c.append(['Tu joues plus juste que tes adversaires.', 'Ta précision moyenne est de %s, contre %s pour eux.' % (nombre(moi), nombre(lui))])
-    if b['graves_lui'] - b['graves'] >= notable(b['graves_lui']):
+    c, face = [], b['face_a_lui']
+    if face['prec'] > 0:
+        c.append(['Tu joues plus juste que tes adversaires.', 'Ta précision moyenne est de %s, contre %s pour eux.' % (nombre(b['prec']), nombre(b['prec_lui']))])
+    if face['graves'] < 0:
         c.append(['Tu fais moins de fautes graves qu’eux.', '%s par partie, contre %s.' % (nombre(b['graves']), nombre(b['graves_lui']))])
     if b['punies'][1] >= 10 and b['punies'][0] >= .65 * b['punies'][1]:
         c.append(['Tu punis ses erreurs.', 'Tu gardes l’avantage après %d %% de ses fautes graves.' % round(100 * b['punies'][0] / b['punies'][1])])
@@ -318,8 +302,7 @@ def _colonnes(b, s, famille):
         partie.append(EN_GAGNANT[niveau])
     dose = 'Tes propres fautes : fais ta dose du jour dans « M’entraîner ».'
     travail = [EXERCICES[famille][niveau]] if famille else [dose]
-    taux = [p[1] for p in b['etude']['phases']]
-    fragile = taux.index(max(taux)) if b['n'] >= ASSEZ else 1
+    fragile = b['etude']['fragile'][0] if b['n'] >= ASSEZ and b['etude']['fragile'] else 1
     if fragile == 2:
         travail.append(FINALES[niveau])
     elif fragile == 0:
