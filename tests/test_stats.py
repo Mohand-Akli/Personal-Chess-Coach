@@ -112,9 +112,9 @@ class Conseils(unittest.TestCase):
         self.assertIn('Sans faute grave, tu gagnes <b>80 %</b> de tes parties. Avec une ou plus, <b>33 %</b>.', ' '.join(c['texte']))
         self.assertEqual(next(but[2] for but in c['plan']['buts'] if but[1] == 'graves'), .3)      # un peu mieux que ses adversaires, pas moins bien
         familles = dict.fromkeys(b['familles'], 0)
-        familles.update(cadeau=2, position=5)
+        familles.update(cadeau=3, position=5)
         for elo, faute in ((1500, 'une pièce, une combinaison ou un mat était là'), (2100, 'rien ne tombe tout de suite')):      # sans pièce perdue, un débutant n'a rien à corriger tout de suite
-            self.assertIn(faute, ' '.join(conseils(dict(b, elo=elo, etude=dict(b['etude'], familles=familles, n=7)), s, 'rapide')['texte']))
+            self.assertIn(faute, ' '.join(conseils(dict(b, elo=elo, etude=dict(b['etude'], familles=familles, n=8)), s, 'rapide')['texte']))
         debutant = dict(b, elo=500, selon=[['Aucune', 3, 0, 1], ['1 faute', 4, 0, 2], ['2 fautes', 3, 0, 3], ['3 ou plus', 1, 0, 7]])
         self.assertIn('Avec zéro ou une faute grave, tu gagnes <b>70 %</b> de tes parties. Avec trois ou plus, <b>12 %</b>.', ' '.join(conseils(debutant, s, 'rapide')['texte']))
 
