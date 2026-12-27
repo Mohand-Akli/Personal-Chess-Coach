@@ -251,7 +251,7 @@ class LesTextes(AvecDesFautes):
         self.assertTrue(self.ecrire(9)['main'])
         apres = self.ecrire(10)
         self.assertNotIn('main', apres)
-        self.assertEqual(apres['titre'], 'En blitz, tu passes à côté de gains')
+        self.assertEqual(apres['titre'], 'Ton bilan en blitz')
 
     def test_sans_analyse_ils_restent(self):
         self.coach.parties = {}

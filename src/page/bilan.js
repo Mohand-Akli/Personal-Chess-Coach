@@ -22,15 +22,16 @@ export function dessiner() {
   if (d.n) {
     chiffres.push(chiffre(nombre(d.prec, 1), `de précision en moyenne, contre ${nombre(d.prec_lui, 1)} pour tes adversaires`, evolution(d, 'prec', 1, 1)),
       chiffre(nombre(d.graves, 1), `${d.graves > 1 ? 'fautes graves' : 'faute grave'} par partie, contre ${nombre(d.graves_lui, 1)} pour eux`, evolution(d, 'graves', 1, .1, true)));
-    if (d.pendule_d[0] != null) chiffres.push(chiffre(pendule(d.pendule_d[0]), 'encore à ta pendule quand tu perds (médiane)'));
+    if (d.pendule_d[0] != null) chiffres.push(chiffre(pendule(d.pendule_d[0]) + (d.pendule_d[0] < 20 ? ' s' : ''), 'encore à ta pendule quand tu perds (médiane)'));
   }
+  const sortie = [['les Blancs', d.sortie?.blancs], ['les Noirs', d.sortie?.noirs]].filter(x => x[1] != null).map(([camp, v], i) => `${nombre(v)} %${i ? '' : ' de chances de gagner'} avec ${camp}`);
   poser($('#vue'), `<div class="wrap">
     <div class="bx"><h1>${icone(c)}${t.titre || `Ton bilan en ${c}`}</h1>${t.texte.map(p => `<p>${p}</p>`).join('')}${choixPortee(d)}</div>
     ${proposerAnalyses(c, d) || plusDeParties(c, d)}
     <div class="figs">${chiffres.join('')}</div>
     <div class="two">
       <div class="bx"><h2>Tes victoires selon ta couleur</h2>${barres([['Avec les Blancs', s.blancs.pct], ['Avec les Noirs', s.noirs.pct]], ' %', 0, 100)}
-        ${d.n ? `<p class="sm mut">Après 10 coups, tu as en moyenne ${nombre(d.sortie.blancs)} % de chances de gagner avec les Blancs et ${nombre(d.sortie.noirs)} % avec les Noirs.</p>` : ''}</div>
+        ${sortie.length ? `<p class="sm mut">Après 10 coups, tu as en moyenne ${sortie.join(' et ')}.</p>` : ''}</div>
       ${d.n ? `<div class="bx"><h2>Ton résultat selon tes fautes graves</h2><div class="gf">${d.selon.map(selonFautes).join('')}</div>
         <p class="sm mut">Vert : victoires. Gris : nulles. Rouge : défaites. À droite, ta part de victoires.</p></div>` : ''}
     </div>

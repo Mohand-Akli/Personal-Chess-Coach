@@ -59,6 +59,64 @@ class AvantTouteAnalyse(unittest.TestCase):
                 self.assertNotIn('None', str(c['texte']) + str(c['plan']['moment']))
 
 
+class PremieresAnalyses(unittest.TestCase):
+    """Un nouveau venu a une partie analysée, puis deux, puis trois : le bilan s'enrichit, et ne perd rien."""
+    def score(self):
+        return stats.score([ligne(i, 600, 'blitz', 'VDD'[i % 3], par='checkmated') for i in range(60)], 'blitz')
+
+    def test_une_ou_deux_parties_ne_disent_encore_rien(self):
+        s = self.score()
+        sans = conseils(None, s, 'blitz')
+        for n in (1, 2):
+            with self.subTest(n=n):
+                c = conseils(bilan(n=n), s, 'blitz')
+                self.assertEqual((c['titre'], c['texte'], c['forces'], c['plan']), (sans['titre'], sans['texte'], [], sans['plan']))
+                self.assertIn('Tes fautes graves en blitz', c['errTitre'])      # « M'entraîner » montre déjà ses erreurs
+        self.assertIn('arrivent à partir de 3 parties analysées', nu(sans['texte']))
+
+    def test_a_partir_de_trois_les_fautes_s_ajoutent(self):
+        c = conseils(bilan(n=3, gachees=0, au_temps=0, selon=[], pendule_d=(None, None), etude={'n': 8}), self.score(), 'blitz')
+        t = nu(c['texte'])
+        self.assertIn('La faute à corriger en premier', t)
+        self.assertIn('par échec et mat. Avant de jouer, cherche quel échec', t)      # ce que tes résultats disaient déjà
+        self.assertEqual((c['titre'], c['forces']), ('Ton bilan en blitz', []))      # trop tôt pour un grand titre ou une force
+        self.assertTrue(c['plan']['regles'] and c['plan']['buts'])
+        self.assertNotEqual(conseils(bilan(n=10, etude={'n': 8}), self.score(), 'blitz')['titre'], 'Ton bilan en blitz')
+
+    def test_ton_moment_fragile_attend_dix_parties(self):
+        etude = {'n': 8, 'familles': dict(dict.fromkeys(stats.FAMILLES, 0), position=8), 'phases': [[nom, taux] for (nom, _), taux in zip(stats.PHASES, (2, 4, 9))]}
+        for n, dit in ((3, False), (10, True)):
+            with self.subTest(n=n):
+                b = bilan(n=n, elo=2200, gachees=0, au_temps=0, selon=[], etude=etude, pendule_d=(None, None), sortie={'blancs': 55, 'noirs': 52})
+                t = nu(conseils(b, self.score(), 'blitz')['texte'])
+                self.assertEqual(('Ton moment fragile' in t, 'surtout en finale' in t), (dit, dit))
+
+    def test_ta_facon_de_perdre_passe_avant_ta_couleur(self):
+        """Seulement si l'une domine : c'est elle qu'il faut corriger."""
+        def dit(*raisons):
+            h = [ligne(i, 600, 'blitz', 'VD'[i % 2], par=raisons[i // 2 % len(raisons)]) for i in range(60)]      # tout est gagné avec les Blancs, tout est perdu avec les Noirs
+            t = nu(conseils(bilan(n=3, gachees=2, au_temps=0, selon=[], etude={'n': 8}, pendule_d=(None, None)), stats.score(h, 'blitz'), 'blitz')['texte'])
+            return 'dernières défaites :' in t, 'Tu gagnes plus souvent avec les Blancs' in t
+        self.assertEqual(dit('checkmated'), (True, False))
+        self.assertEqual(dit(*['checkmated'] * 4 + ['resigned'] * 3 + ['timeout'] * 2 + ['abandoned']), (False, True))
+
+    def test_chaque_chose_dite_une_fois(self):
+        h = [ligne(i, 600, 'blitz', 'VD'[i % 2], par=('timeout', 'abandoned')[i // 2 % 2]) for i in range(60)]
+        for changements in ({'au_temps': 9, 'd': 20}, {'au_temps': 0}):
+            t = nu(conseils(bilan(n=24, gachees=0, selon=[], etude={'n': 0}, sortie={'blancs': 55, 'noirs': 52}, **changements), stats.score(h, 'blitz'), 'blitz')['texte'])
+            self.assertEqual(t.count('en quittant la partie') + t.count('que tu as quittée'), 1, t)
+
+    def test_pas_d_objectif_sans_chiffre(self):
+        buts = conseils(bilan(n=3, sortie={'blancs': None, 'noirs': 30}), self.score(), 'blitz')['plan']['buts']
+        self.assertEqual([but[1] for but in buts], ['pct', 'graves', 'prec', 'sn'])
+
+    def test_l_avertissement_quand_il_n_y_a_plus_rien_a_analyser(self):
+        """Sinon, la page le dit déjà à côté du bouton qui en analyse d'autres."""
+        def dit(jouees, analysees):
+            return 'plus sûrs à partir de 20' in nu(conseils(bilan(n=analysees), score(nombre=jouees), 'blitz')['texte'])
+        self.assertEqual([dit(8, 8), dit(50, 8), dit(50, 15), dit(50, 24)], [True, False, False, False])
+
+
 class AuPalier(unittest.TestCase):
     def moment(self, b=None, **s):
         return nu(conseils(b, score(**s), 'blitz')['plan']['moment'])

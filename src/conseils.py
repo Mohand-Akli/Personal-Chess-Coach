@@ -9,6 +9,7 @@ from .analyse import FAUTE_GRAVE
 from .explications import DEBUTANT, FORT, LECONS, maj, rang
 
 SURES = 5      # fautes à partir desquelles un défaut se confirme
+PREMIERES, ASSEZ = 3, 10      # parties analysées avant de parler de tes fautes, puis avant d'en tirer un grand titre ou une force
 COMBIEN = {'bullet': 2, 'blitz': 3, 'rapide': 4}      # questions à te poser avant chaque coup : le temps manque en bullet
 EN_LETTRES = {2: 'deux', 3: 'trois', 4: 'quatre'}
 PLUS_VITE = 'Joue plus vite les coups évidents : reprise, échec à parer, pièce à sauver.'
@@ -75,18 +76,19 @@ def notable(graves):
 
 def conseils(b, s, cadence):
     """Les textes d'une cadence, refaits à chaque nouvelle partie. b : stats.bilan, ou None tant que rien n'est analysé. s : stats.score."""
-    titre = 'Ton bilan en %s' % cadence
-    if not b:
-        return {'titre': titre, 'texte': _sans_analyse(s, cadence), 'plan': {'moment': _moment(b, s), 'regles': [], 'buts': [], 'cols': []}}
+    titre, fautes = 'Ton bilan en %s' % cadence, {}
+    if b:
+        fautes = {'errTitre': 'Tes fautes graves en %s' % cadence, 'errTexte': _sur_les_fautes(b)}
+    if not b or b['n'] < PREMIERES:
+        return dict(fautes, titre=titre, texte=_sans_analyse(s, cadence), forces=[], plan={'moment': _moment(None, s), 'regles': [], 'buts': [], 'cols': []})
     e = b['etude']
     famille = max((f for f in DEFAUT if f != 'position'), key=lambda f: e['familles'][f])
     if e['familles']['position'] > e['familles'][famille] * (1 if b['elo'] >= FORT else 3):      # sous 1600, une pièce perdue se corrige d'abord
         famille = 'position'
     court, faute = _defaut(b, famille) if e['n'] >= SURES else (None, None)
     regles = _regles(b, COMBIEN[cadence])
-    return {'titre': 'En %s, %s' % (cadence, court) if court else titre,
-            'texte': _constats(b, s, faute), 'forces': _forces(b), 'errTitre': 'Tes fautes graves en %s' % cadence, 'errTexte': _sur_les_fautes(b),
-            'plan': dict(regles, moment=_moment(b, s, faute), buts=_buts(b, s), cols=_colonnes(b, s, famille))}
+    return dict(fautes, titre='En %s, %s' % (cadence, court) if court and b['n'] >= ASSEZ else titre, texte=_constats(b, s, faute), forces=_forces(b) if b['n'] >= ASSEZ else [],
+                plan=dict(regles, moment=_moment(b, s, faute), buts=_buts(b, s), cols=_colonnes(b, s, famille)))
 
 
 def _defaut(b, famille):
@@ -94,7 +96,7 @@ def _defaut(b, famille):
     Presque tous laissent leur position s'abîmer : ce qui les distingue, c'est le moment."""
     e, (titre, phrase) = b['etude'], DEFAUT[famille]
     taux = [p[1] for p in e['phases']]
-    if famille == 'position' and max(taux) >= 1.3 * sorted(taux)[-2]:
+    if famille == 'position' and b['n'] >= ASSEZ and max(taux) >= 1.3 * sorted(taux)[-2]:
         ou = EN[taux.index(max(taux))]
         titre, phrase = 'ta position s’abîme ' + ou, '%s, surtout %s' % (phrase, ou)
     return titre, '%s. C’est le cas de <b>%d de tes %d fautes%s.' % (phrase, e['familles'][famille], e['n'], ' graves</b>' if e['seuil'] == FAUTE_GRAVE else '</b>, petites et grandes')
@@ -127,19 +129,20 @@ def _serie_noire(s):
 
 
 def _defaites(s):
-    """Comment tu perds, et le conseil qui va avec. None tant qu'il y a trop peu de défaites pour le dire."""
+    """Comment tu perds, puis le conseil qui va avec si une façon domine. Rien tant qu'il y a trop peu de défaites pour le dire."""
     fins = {c: s['fins'][c] for c in FINS if s['fins'][c]}
     total = sum(fins.values())
     if total < 10:
-        return None
+        return '', ''
     *autres, derniere = ['%d %s' % (fins[c], FINS[c][0]) for c in sorted(fins, key=lambda c: -fins[c])]
     conseil = next((FINS[c][2] for c in fins if fins[c] >= FINS[c][1] * total and (c != 'resigned' or s['elos'][1] < DEBUTANT)), '')
-    return ('Tes %d dernières défaites : %s. %s' % (total, ' et '.join(filter(None, [', '.join(autres), derniere])), conseil)).strip()
+    return 'Tes %d dernières défaites : %s.' % (total, ' et '.join(filter(None, [', '.join(autres), derniere]))), conseil
 
 
 def _sans_analyse(s, cadence):
-    """Ce que tes résultats disent déjà, avant toute analyse."""
-    textes = [_chemin(s), _defaites(s), _selon_la_couleur(s), _serie_noire(s), 'Tes erreurs, tes questions à te poser et tes objectifs en %s arrivent avec l’analyse de Stockfish.' % cadence]
+    """Ce que tes résultats disent déjà, avant les premières analyses."""
+    textes = [_chemin(s), ' '.join(_defaites(s)).strip(), _selon_la_couleur(s), _serie_noire(s),
+              'Tes erreurs, tes questions à te poser et tes objectifs en %s arrivent à partir de %d parties analysées.' % (cadence, PREMIERES)]
     return [t for t in textes if t]
 
 
@@ -208,28 +211,29 @@ def _constats(b, s, faute):
         c.append((80, 'La faute à corriger en premier : ' + faute))
     if b['gachees'] >= 2:
         c.append((60 + 100 * b['gachees'] / b['n'], '<b>%s</b> t’ont échappé alors que tu avais plus de %d %% de chances de gagner. Reprends-les dans « M’entraîner », et finis-les.' % (pluriel(b['gachees'], 'partie'), b['gagnant'])))
-    reste, base = b['pendule_d'][0], b['base']
+    reste, base, perdues = b['pendule_d'][0], b['base'], []
     if b['au_temps'] >= max(3, .3 * b['d']):
-        c.append((85, '<b>%d de tes %d défaites</b> viennent de la pendule. %s' % (b['au_temps'], b['d'], PLUS_VITE)))
+        perdues.append((85, '<b>%d de tes %d défaites</b> viennent de la pendule. %s' % (b['au_temps'], b['d'], PLUS_VITE)))
     elif reste is not None and base and reste >= .35 * base and b['d'] >= 4:
         c.append((55, 'Quand tu perds, il te reste en général <b>%s</b> sur %s. Tu as le temps de vérifier chaque coup.' % (duree(reste), duree(base))))
     quittees, connues = s['fins']['abandoned'], sum(s['fins'].values())
     if connues >= 10 and quittees >= FINS['abandoned'][1] * connues:
-        c.append((70, '<b>%d de tes %d dernières défaites</b> viennent d’une partie que tu as quittée. %s' % (quittees, connues, JUSQU_AU_BOUT)))
+        perdues.append((70, '<b>%d de tes %d dernières défaites</b> viennent d’une partie que tu as quittée. %s' % (quittees, connues, JUSQU_AU_BOUT)))
+    comment, remede = _defaites(s)
+    c += perdues or [(65 if remede else 40, (comment + ' ' + remede).strip())]
     taux = [p[1] for p in b['etude']['phases']]
     pire, mieux = taux.index(max(taux)), taux.index(min(taux))
-    if taux[mieux] and taux[pire] >= 1.5 * taux[mieux]:
+    if b['n'] >= ASSEZ and taux[mieux] and taux[pire] >= 1.5 * taux[mieux]:
         c.append((50, 'Ton moment fragile, c’est <b>%s</b> : %s %% de tes coups y sont des fautes%s, contre %s %% dans %s.' % (
             PHASES[pire], nombre(taux[pire]), ' graves' if b['etude']['seuil'] == FAUTE_GRAVE else '', nombre(taux[mieux]), PHASES[mieux])))
     faibles = [(maj(camp), b['sortie'][camp]) for camp, seuil in (('blancs', 44), ('noirs', 40)) if b['sortie'][camp] is not None and b['sortie'][camp] < seuil]
-    if faibles and b['n'] >= 10:
+    if b['n'] >= ASSEZ and faibles:
         c.append((75, 'Après 10 coups, il ne te reste en moyenne que %s. Regarde « Mon ouverture ».' % ' et '.join(
             ('<b>%d %%</b> de chances de gagner avec les %s' if i == 0 else '<b>%d %%</b> avec les %s') % (v, camp) for i, (camp, v) in enumerate(faibles))))
-    if _selon_la_couleur(s):
-        c.append((45, _selon_la_couleur(s)))
-    textes = [t for t in [_progres(b, s)] if t] + [phrase for _, phrase in sorted(c, key=lambda t: -t[0])[:3]]
-    if b['n'] < 20:
-        textes.append('Ces conseils ne portent encore que sur %s. Ils seront plus sûrs à partir de 20.' % pluriel(b['n'], 'partie').replace('parties', 'parties analysées'))
+    c += [(45, _selon_la_couleur(s)), (35, _serie_noire(s))]
+    textes = [t for t in [_progres(b, s)] if t] + [phrase for _, phrase in sorted([t for t in c if t[1]], key=lambda t: -t[0])[:3]]
+    if s['n'] <= b['n'] < 20:      # tant qu'il en reste à analyser, la page le dit à côté du bouton
+        textes.append('Ces conseils ne portent encore que sur %d parties. Ils seront plus sûrs à partir de 20.' % b['n'])
     return textes
 
 
@@ -283,16 +287,14 @@ def _regles(b, combien):
 
 def _buts(b, s):
     """[nom, clé, cible, sens, décimales, unité] : une marche au-dessus de tes chiffres, sans dépasser d'un coup ce que fait un joueur qui progresse."""
-    def marche(moi, pas, but):      # tes chances en sortie d'ouverture
-        return but if moi is None else min(but, round(moi + pas))
 
     pct, moi, lui = s['pct'] or 0, b['prec'], b['prec_lui']
     buts = [['Victoires', 'pct', 50 if pct < 45 else 55 if pct < 55 else 60, 'min', 0, ' %'],
             ['Fautes graves par partie', 'graves', max(.1, round(min(max(.8 * b['graves_lui'], .6 * b['graves']), .8 * b['graves']), 1)), 'max', 1, '']]
     if None not in (moi, lui):
         buts.append(['Précision', 'prec', round(min(max(lui, moi) + 3, moi + 6, 99)), 'min', 1, ''])
-    return buts + [['Chances après 10 coups avec les Blancs', 'sb', marche(b['sortie']['blancs'], 10, 50), 'min', 0, ' %'],
-                   ['Chances après 10 coups avec les Noirs', 'sn', marche(b['sortie']['noirs'], 10, 47), 'min', 0, ' %']]
+    return buts + [['Chances après 10 coups avec les %s' % maj(camp), cle, min(but, round(b['sortie'][camp] + 10)), 'min', 0, ' %']
+                   for camp, cle, but in (('blancs', 'sb', 50), ('noirs', 'sn', 47)) if b['sortie'][camp] is not None]
 
 
 def _colonnes(b, s, famille):
