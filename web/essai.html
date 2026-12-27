@@ -292,6 +292,9 @@ async function essayer() {
     await f.recharger();
     await f.jusqua(() => f.$('#reprendre'));
     f.$('#reprendre').click();
+    f.$('[data-vue=bilan]').click();      // il suit chaque partie prête, sans attendre la dernière
+    await f.jusqua(() => f.dit('#vue').includes('n’a analysé que 3 parties') && f.dit('#info').includes('1 prête sur 2'));
+    f.$('[data-vue=parties]').click();
     await f.jusqua(() => [3, 4].every(id => f.dit('#p' + id).includes('Précision')));
     if (f.$('#reprendre')) throw Error('la page propose encore de reprendre');
   });
@@ -306,11 +309,19 @@ async function essayer() {
     await f.jusqua(() => f.dit('#mot').startsWith('Échec et mat, tu l’as finie !') && f.dit('#a-finir').includes('Finie'));
   });
   await etape('Ton ouverture se joue contre l’ordinateur, qui répond comme tes adversaires', async () => {
+    f.$('[data-cadence=rapide]').click();      // rien n'y est analysé
+    f.$('#vue [data-vue=analyses]').click();
+    f.$('#nombre').value = '1';
+    f.$('#nombre').dispatchEvent(new Event('input', {bubbles: true}));
+    f.$('#lancer').click();      // en blitz, pendant que tu joues
     f.$('[data-vue=ouverture]').click();
     f.$('#defier').click();
     await f.jusqua(() => f.$('#diagramme .pr') && f.dit('#commentaire').includes('Tiens 8 coups.'));
     jouer(f.$('#diagramme'), 'e2e4');
-    await f.jusqua(() => f.dit('#commentaire').includes('Il répond 1...e5. Tes adversaires l’ont joué 6 fois sur 6 ici. À toi.'));
+    const repondu = () => f.dit('#commentaire').includes('Il répond 1...e5. Tes adversaires l’ont joué 6 fois sur 6 ici. À toi.');
+    await f.jusqua(repondu);
+    await f.jusqua(() => f.dit('#info') === 'Ton analyse est prête dans « Mes parties ».');
+    if (!repondu()) throw Error('une analyse finie a effacé la partie en cours');
     f.$('[data-vue=parties]').click();
   });
   if (sur === 'iPhone') await etape('Installé, le coach montre les licences sans se quitter', async () => {
@@ -400,7 +411,7 @@ async function essayer() {
     envoi.items.add(new File([fichier], fichier.name));
     champ.files = envoi.files;
     champ.dispatchEvent(new Event('change', {bubbles: true}));
-    await f.jusqua(() => f.dit('#info') === 'Sauvegarde ouverte : 8 parties et 5 analyses en plus.');
+    await f.jusqua(() => f.dit('#info') === 'Sauvegarde ouverte : 8 parties et 6 analyses en plus.');
     if (f.parties() !== 8 || !f.dit('#p1').includes('Précision')) throw Error('il en manque');
   });
   await etape('Aucune erreur dans les pages', async () => {

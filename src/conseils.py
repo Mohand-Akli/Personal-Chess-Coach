@@ -8,7 +8,7 @@ import math
 from .analyse import FAUTE_GRAVE
 from .explications import DEBUTANT, FORT, LECONS, maj, rang
 
-SURES = 5      # fautes à partir desquelles un défaut se confirme
+SURES, NETTE = 5, 3      # fautes à partir desquelles un défaut se confirme : en tout, et de cette sorte
 PREMIERES, ASSEZ = 3, 10      # parties analysées avant de parler de tes fautes, puis avant d'en tirer un grand titre ou une force
 COMBIEN = {'bullet': 2, 'blitz': 3, 'rapide': 4}      # questions à te poser avant chaque coup : le temps manque en bullet
 EN_LETTRES = {2: 'deux', 3: 'trois', 4: 'quatre'}
@@ -81,14 +81,22 @@ def conseils(b, s, cadence):
         fautes = {'errTitre': 'Tes fautes graves en %s' % cadence, 'errTexte': _sur_les_fautes(b)}
     if not b or b['n'] < PREMIERES:
         return dict(fautes, titre=titre, texte=_sans_analyse(s, cadence), forces=[], plan={'moment': _moment(None, s), 'regles': [], 'buts': [], 'cols': []})
-    e = b['etude']
-    famille = max((f for f in DEFAUT if f != 'position'), key=lambda f: e['familles'][f])
-    if e['familles']['position'] > e['familles'][famille] * (1 if b['elo'] >= FORT else 3):      # sous 1600, une pièce perdue se corrige d'abord
-        famille = 'position'
-    court, faute = _defaut(b, famille) if e['n'] >= SURES else (None, None)
+    famille = _principale(b)
+    court, faute = _defaut(b, famille) if famille else (None, None)
     regles = _regles(b, COMBIEN[cadence])
     return dict(fautes, titre='En %s, %s' % (cadence, court) if court and b['n'] >= ASSEZ else titre, texte=_constats(b, s, faute), forces=_forces(b) if b['n'] >= ASSEZ else [],
                 plan=dict(regles, moment=_moment(b, s, faute), buts=_buts(b, s), cols=_colonnes(b, s, famille)))
+
+
+def _principale(b):
+    """La sorte de faute à corriger en premier, si l'une se détache : trois au moins, et plus que toute autre. Sinon rien : elle changerait à la partie suivante."""
+    vues, fort = b['etude']['familles'], b['elo'] >= FORT
+    premiere, seconde = sorted((f for f in DEFAUT if f != 'position'), key=lambda f: -vues[f])[:2]
+    if vues['position'] > vues[premiere] * (1 if fort else 3):      # sous 1600, une pièce perdue se corrige d'abord
+        premiere = 'position'
+    elif vues[premiere] == vues[seconde] or fort and vues[premiere] == vues['position']:
+        return None
+    return premiere if vues[premiere] >= NETTE and b['etude']['n'] >= SURES else None
 
 
 def _defaut(b, famille):
@@ -308,14 +316,16 @@ def _colonnes(b, s, famille):
                   else 'Roque plus souvent : tu ne le fais que dans %d %% de tes parties.' % round(100 * roque) if roque < .6 else UNE_FOIS_ROQUE[niveau])
     if b['gachees'] >= 2:
         partie.append(EN_GAGNANT[niveau])
-    travail = [EXERCICES[famille][niveau]]
+    dose = 'Tes propres fautes : fais ta dose du jour dans « M’entraîner ».'
+    travail = [EXERCICES[famille][niveau]] if famille else [dose]
     taux = [p[1] for p in b['etude']['phases']]
-    if taux.index(max(taux)) == 2:
+    fragile = taux.index(max(taux)) if b['n'] >= ASSEZ else 1
+    if fragile == 2:
         travail.append(FINALES[niveau])
-    elif taux.index(max(taux)) == 0:
+    elif fragile == 0:
         travail.append('Tes lignes d’ouverture, cinq minutes avant de jouer : elles sont dans « Mon ouverture ».')
-    else:
-        travail.append('Tes propres fautes : fais ta dose du jour dans « M’entraîner ».')
+    elif famille:
+        travail.append(dose)
     apres = [APRES_UNE_DEFAITE[niveau]]
     if _serie_noire(s):
         apres.append(_serie_noire(s))

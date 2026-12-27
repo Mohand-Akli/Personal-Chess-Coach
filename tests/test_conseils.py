@@ -25,6 +25,11 @@ def bilan(**changements):
     return dict(b, etude=dict(b['etude'], **changements.pop('etude', {})), **changements)
 
 
+def fautes(**vues):
+    """Tant de fautes de chaque sorte."""
+    return {'n': sum(vues.values()), 'familles': dict(dict.fromkeys(stats.FAMILLES, 0), **vues)}
+
+
 def score(resultats='VD', nombre=60, elos=lambda i: 600, cadence='blitz', **autres):
     return stats.score([ligne(i, elos(i), cadence, resultats[i % len(resultats)], **autres) for i in range(nombre)], cadence)
 
@@ -75,13 +80,13 @@ class PremieresAnalyses(unittest.TestCase):
         self.assertIn('arrivent à partir de 3 parties analysées', nu(sans['texte']))
 
     def test_a_partir_de_trois_les_fautes_s_ajoutent(self):
-        c = conseils(bilan(n=3, gachees=0, au_temps=0, selon=[], pendule_d=(None, None), etude={'n': 8}), self.score(), 'blitz')
+        c = conseils(bilan(n=3, gachees=0, au_temps=0, selon=[], pendule_d=(None, None), etude=fautes(prise=5, roi=3)), self.score(), 'blitz')
         t = nu(c['texte'])
         self.assertIn('La faute à corriger en premier', t)
         self.assertIn('par échec et mat. Avant de jouer, cherche quel échec', t)      # ce que tes résultats disaient déjà
         self.assertEqual((c['titre'], c['forces']), ('Ton bilan en blitz', []))      # trop tôt pour un grand titre ou une force
         self.assertTrue(c['plan']['regles'] and c['plan']['buts'])
-        self.assertNotEqual(conseils(bilan(n=10, etude={'n': 8}), self.score(), 'blitz')['titre'], 'Ton bilan en blitz')
+        self.assertNotEqual(conseils(bilan(n=10, etude=fautes(prise=5, roi=3)), self.score(), 'blitz')['titre'], 'Ton bilan en blitz')
 
     def test_ton_moment_fragile_attend_dix_parties(self):
         etude = {'n': 8, 'familles': dict(dict.fromkeys(stats.FAMILLES, 0), position=8), 'phases': [[nom, taux] for (nom, _), taux in zip(stats.PHASES, (2, 4, 9))]}
@@ -91,11 +96,33 @@ class PremieresAnalyses(unittest.TestCase):
                 t = nu(conseils(b, self.score(), 'blitz')['texte'])
                 self.assertEqual(('Ton moment fragile' in t, 'surtout en finale' in t), (dit, dit))
 
+    def test_une_faute_se_detache_ou_ne_s_annonce_pas(self):
+        """Deux contre deux, elle changerait à la partie suivante. Sous 1600, une position qui s'abîme ne compte pas : une pièce perdue passe avant."""
+        def dit(n=5, elo=600, **vues):
+            c = conseils(bilan(n=n, elo=elo, gachees=0, au_temps=0, selon=[], etude=dict(fautes(**vues), phases=[['', 3]] * 3), pendule_d=(None, None)), self.score(), 'blitz')
+            return ['à corriger en premier' in nu(textes) for textes in (c['texte'], c['plan']['moment'])] + [c['titre'] != 'Ton bilan en blitz']
+        for vues, attendu in (({'prise': 2, 'tactique': 2, 'cadeau': 1, 'roi': 2}, False), ({'prise': 2, 'tactique': 1, 'cadeau': 1, 'roi': 1}, False), ({'prise': 3, 'tactique': 3}, False),
+                              ({'prise': 3, 'tactique': 2}, True), ({'prise': 3, 'position': 3}, True), ({'prise': 3, 'position': 3, 'elo': 2200}, False), ({'prise': 4, 'position': 3, 'elo': 2200}, True)):
+            with self.subTest(vues=vues):
+                self.assertEqual(dit(**vues), [attendu, attendu, False])
+                self.assertEqual(dit(n=12, **vues), [attendu] * 3)
+
+    def test_l_entrainement_suit_ce_qui_est_sur(self):
+        def travail(n, **vues):
+            etude = dict(fautes(**vues), phases=[[nom, taux] for (nom, _), taux in zip(stats.PHASES, (2, 4, 9))])
+            return dict(conseils(bilan(n=n, elo=600, etude=etude), self.score(), 'blitz')['plan']['cols'])['À l’entraînement']
+        dose = 'Tes propres fautes : fais ta dose du jour dans « M’entraîner ».'
+        self.assertEqual(travail(5, prise=2, tactique=2, roi=1), [dose])      # aucune faute ne domine, et c'est trop tôt pour parler de tes finales
+        self.assertIn('pièces sans défense', travail(5, prise=4, roi=1)[0])
+        self.assertEqual(travail(5, prise=4, roi=1)[1], dose)
+        self.assertEqual([len(travail(12, prise=4, roi=1)), 'finale' in travail(12, prise=4, roi=1)[1]], [2, True])
+        self.assertEqual([travail(12, prise=2, roi=2)[0], 'finale' in travail(12, prise=2, roi=2)[1]], [dose, True])
+
     def test_ta_facon_de_perdre_passe_avant_ta_couleur(self):
         """Seulement si l'une domine : c'est elle qu'il faut corriger."""
         def dit(*raisons):
             h = [ligne(i, 600, 'blitz', 'VD'[i % 2], par=raisons[i // 2 % len(raisons)]) for i in range(60)]      # tout est gagné avec les Blancs, tout est perdu avec les Noirs
-            t = nu(conseils(bilan(n=3, gachees=2, au_temps=0, selon=[], etude={'n': 8}, pendule_d=(None, None)), stats.score(h, 'blitz'), 'blitz')['texte'])
+            t = nu(conseils(bilan(n=3, gachees=2, au_temps=0, selon=[], etude=fautes(prise=5, roi=3), pendule_d=(None, None)), stats.score(h, 'blitz'), 'blitz')['texte'])
             return 'dernières défaites :' in t, 'Tu gagnes plus souvent avec les Blancs' in t
         self.assertEqual(dit('checkmated'), (True, False))
         self.assertEqual(dit(*['checkmated'] * 4 + ['resigned'] * 3 + ['timeout'] * 2 + ['abandoned']), (False, True))
@@ -228,8 +255,8 @@ class SelonTonNiveau(unittest.TestCase):
         self.assertNotIn('tu ne l', dit(15))
 
     def test_pas_de_defaut_annonce_sans_preuve(self):
-        self.assertEqual(conseils(bilan(etude={'n': 4}), score(), 'blitz')['titre'], 'Ton bilan en blitz')
-        self.assertNotEqual(conseils(bilan(etude={'n': 5}), score(), 'blitz')['titre'], 'Ton bilan en blitz')
+        self.assertEqual(conseils(bilan(etude=fautes(prise=4)), score(), 'blitz')['titre'], 'Ton bilan en blitz')
+        self.assertNotEqual(conseils(bilan(etude=fautes(prise=5)), score(), 'blitz')['titre'], 'Ton bilan en blitz')
 
     def test_la_lecon_d_une_partie(self):
         for question, textes in explications.LECONS.items():

@@ -193,17 +193,20 @@ let arretees = false;     // tu as cliqué sur « Arrêter »
 const tentees = new Set();      // les parties que la page a déjà essayé d'analyser toute seule
 let retenue = false;            // rien ne doit démarrer pendant un changement de joueur
 
+// Les pages qui suivent chaque partie prête. Ailleurs, tu lis ou tu joues : rien ne bouge.
+const enDirect = () => ['parties', 'analyses', 'bilan', 'palier'].includes(S.vue) || S.vue === 'erreurs' && !$('#exercice');
+
 function suivre() {
   parties.suivre({
     avancee: () => { if (!S.discrete) info(); if (S.vue === 'analyses') analyses.avancee(); },
-    changement: () => { if (['parties', 'analyses'].includes(S.vue) || !S.etat.disc[S.cadence].n) dessiner(); else entete(); },
+    changement: () => { if (enDirect()) dessiner(); else entete(); },
     fin: async erreur => {
       const id = attendue, seule = S.discrete;
       attendue = null;
       S.discrete = false;
       if (erreur) await relire();
       if (seule) {
-        if (['parties', 'analyses', 'bilan', 'palier'].includes(S.vue) || S.vue === 'erreurs' && !$('#exercice')) dessiner();      // ailleurs, tu lis ou tu joues
+        if (enDirect()) dessiner();
         return erreur ? undefined : analyserToutSeul();      // chess.com ne répond peut-être plus : les suivantes attendront
       }
       if (id && S.vue === 'parties' && S.etat.liste.find(p => p.id === id).t != null) {      // même arrêtée en route, une ancienne analyse s'ouvre
@@ -212,7 +215,7 @@ function suivre() {
         return erreur && info(erreur);
       }
       if (erreur) { dessiner(); return info(erreur); }
-      if (['parties', 'analyses', 'bilan', 'erreurs', 'palier'].includes(S.vue)) dessiner();
+      if (enDirect() || S.vue === 'erreurs') dessiner();
       if (!arretees) analyserToutSeul();
       if (arretees) return info('Analyses arrêtées. Les parties déjà prêtes sont gardées.');
       const ratees = S.tache.sautees ? ` ${pluriel(S.tache.sautees, 'partie illisible a été sautée', 'parties illisibles ont été sautées')}.` : '';

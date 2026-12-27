@@ -24,7 +24,7 @@ from web import construire                            # noqa: E402
 RACINE = '/Personal-Chess-Coach/'
 BERGER = '1.e4 e5 2.Qh5 Nc6 3.Bc4 Nf6 4.Qxf7#'      # le mat du berger : une gaffe à rejouer
 ABANDON = OPERA.partition(' 16.')[0]                 # la partie de l'Opéra, abandonnée à deux coups du mat : elle est à finir
-PARTICULIERES = {2: {'blancs': 'Adversaire', 'noirs': 'Joueur', 'coups': BERGER}, 3: {'gagnant': 'black', 'coups': ABANDON}}
+PARTICULIERES = {2: {'blancs': 'Adversaire', 'noirs': 'Joueur', 'coups': BERGER}, 3: {'gagnant': 'black', 'coups': ABANDON}, 7: {'genre': 'rapid'}}
 TYPES = {'html': 'text/html; charset=utf-8', 'js': 'text/javascript; charset=utf-8', 'mjs': 'text/javascript; charset=utf-8', 'css': 'text/css; charset=utf-8',
          'json': 'application/json; charset=utf-8', 'txt': 'text/plain; charset=utf-8', 'wasm': 'application/wasm', 'webmanifest': 'application/manifest+json',
          'png': 'image/png', 'zip': 'application/zip'}
