@@ -107,15 +107,27 @@ async function garnir() {
 let veilleur;
 function veiller() {
   veilleur = new Worker(URL.createObjectURL(new Blob([`
-    let avant = 0;
+    let avant = 0, assez = false;
+    onmessage = () => { assez = true; };
     const base = indexedDB.open('/donnees');
     const compter = () => base.result.transaction('FILE_DATA').objectStore('FILE_DATA').count().onsuccess = ({target: {result}}) => {
       if (result < avant) postMessage(avant - result);
       avant = result;
-      compter();
+      if (!assez) return compter();
+      base.result.close();
+      postMessage('fini');
     };
     base.onsuccess = compter;`])));
-  veilleur.onmessage = ({data}) => { disparus = Math.max(disparus, data); };
+  veilleur.onmessage = ({data}) => { if (data > disparus) disparus = data; };
+}
+
+// Il s'arrête de lui-même : coupé pendant qu'il compte, il fige une fois sur quatre la base de Safari, pour toutes les fenêtres.
+async function cesserDeVeiller() {
+  await new Promise(suite => {
+    veilleur.addEventListener('message', ({data}) => data === 'fini' && suite());
+    veilleur.postMessage('assez');
+  });
+  veilleur = null;
 }
 
 // Joue ce coup (« e2e4 ») sur un échiquier : touche sa case de départ, puis celle d'arrivée.
@@ -391,6 +403,7 @@ async function essayer() {
     if (!f.$('#contre').hidden) throw Error('la page demande encore un adversaire');
   });
   await etape('Aucun fichier ne disparaît, même un instant', async () => {
+    await cesserDeVeiller();
     if (disparus) throw Error(`il en a manqué ${disparus} pendant une ouverture`);
   });
   await etape('Une sauvegarde s’ouvre sur un appareil vide', async () => {
@@ -402,9 +415,8 @@ async function essayer() {
     f.$('#sauvegarder').click();
     await f.jusqua(() => f.dit('#garde').startsWith('C’est fait'));
     f.fermer();
-    veilleur.terminate();
     await consulter();
-    await resultat(fichiers('readwrite').clear());      // un appareil vide. Effacer la base elle-même bloque parfois Safari : il attend que l'ancienne fenêtre la lâche
+    await resultat(fichiers('readwrite').clear());      // un appareil vide
     f = new Fenetre();
     await f.jusqua(() => f.$('#ouvrir'));
     const envoi = new DataTransfer(), champ = f.$('#fichier');
@@ -421,7 +433,7 @@ async function essayer() {
 
 // Efface tout ce que le coach a gardé ici, une fois ses fenêtres fermées.
 async function vider() {
-  veilleur?.terminate();
+  if (veilleur) await Promise.race([cesserDeVeiller(), attendre(5000)]);
   base?.close();
   const effacer = async () => Promise.all((await indexedDB.databases()).map(({name}) => new Promise(suite => {
     Object.assign(indexedDB.deleteDatabase(name), {onsuccess: suite, onerror: suite, onblocked: suite});
