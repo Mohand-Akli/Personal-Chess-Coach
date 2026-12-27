@@ -293,6 +293,17 @@ class NouvellesParties(AvecUnCoach):
         self.assertEqual([h['compte'] for h in self.coach.historique[-3:]], [True, False, True])
         self.assertEqual((f['off'], f['moi']['prec'], f['lui']['prec']), (True, 88.8, 44.4))
 
+    def test_la_fin_de_chaque_partie(self):
+        self.jouer(5)
+        self.jouer(6, gagnant='black')
+        self.assertEqual([(h['resultat'], h['par']) for h in self.coach.historique[-2:]], [('V', 'checkmated'), ('D', 'checkmated')])
+        for h in self.coach.historique:      # lues par un ancien coach, qui ne la gardait pas
+            del h['par']
+        self.passer(1800)
+        self.assertEqual(self.jouer(7), (['7'], 'a_jour'))
+        self.assertEqual([h.get('par') for h in self.coach.historique[-3:]], ['checkmated'] * 3)
+        self.assertEqual([h.get('par') for h in lire(os.path.join(self.dossier, 'joueurs', 'joueur', 'historique.json'))[-3:]], ['checkmated'] * 3)
+
     def test_une_partie_se_retrouve_pour_etre_analysee(self):
         self.jouer(5), self.jouer(6)
         h = self.coach.historique[-1]

@@ -10,7 +10,7 @@ import time
 
 from .analyse import FAUTE_GRAVE
 from .echecs import Position
-from .explications import fr
+from .explications import FORT, fr
 
 CADENCES = ('bullet', 'blitz', 'rapide')      # l'ordre dans lequel on passe les paliers
 FENETRE = {'bullet': 50, 'blitz': 50, 'rapide': 100}      # nombre de parties récentes étudiées, quand tu ne les veux pas toutes
@@ -18,6 +18,8 @@ EXEMPLES = 100      # fautes à rejouer, par famille : les plus récentes
 PROVISOIRES = 15      # tes premières parties ne comptent pas pour les paliers : l'Elo y bouge trop
 PAUSE = 180 * 86400      # sans partie depuis six mois, une cadence n'entre plus dans l'ordre des paliers
 DIXIEME = 20             # une partie ne t'échappe qu'après dix coups chacun
+LEGERE = 10              # points de chances perdus : un joueur qui fait peu de fautes graves apprend aussi de celles-ci
+PAS = 8                  # ce que rapporte une victoire à un joueur installé
 
 TITRES = {'menace_ignoree': 'Menace pas vue', 'capture_ratee': 'Prise gratuite ratée', 'gain_rate': 'Combinaison ratée', 'mat_rate': 'Mat raté',
           'pose_en_prise': 'Pièce posée en prise', 'mauvais_echange': 'Mauvais échange', 'defense_oubliee': 'Défense retirée',
@@ -65,12 +67,16 @@ def score(historique, cadence, depuis=math.inf):
     toutes = [h for h in historique if h['compte'] and h['cadence'] == cadence]
     recentes = toutes[-max(FENETRE[cadence], sum(h['fin'] >= depuis for h in toutes)):]
     k = 20 if len(recentes) >= 40 else max(1, len(recentes) // 2)
+    forme = recentes[1:][-20:]      # sans la toute première : l'Elo d'avant est inconnu
 
     def tranche(liste):
         return _resultats([h['resultat'] for h in liste])
 
-    return dict(tranche(recentes), elos=[recentes[0]['elo'], recentes[-1]['elo']] if recentes else None, serie=_apres_deux_defaites(toutes[-300:]), blancs=tranche([h for h in recentes if h['couleur'] == 'w']), noirs=tranche([h for h in recentes if h['couleur'] == 'b']),
-                recent=dict(tranche(recentes[-k:]), taille=k), avant=tranche(recentes[:-k]))
+    return dict(tranche(recentes), elos=[recentes[0]['elo'], recentes[-1]['elo']] if recentes else None, serie=_apres_deux_defaites(toutes[-300:]),
+                fins=collections.Counter(h['par'] for h in recentes if h['resultat'] == 'D' and h.get('par')),
+                blancs=tranche([h for h in recentes if h['couleur'] == 'w']), noirs=tranche([h for h in recentes if h['couleur'] == 'b']),
+                recent=dict(tranche(recentes[-k:]), taille=k), avant=tranche(recentes[:-k]),
+                forme=dict(tranche(forme), points=forme[-1]['elo'] - recentes[-len(forme) - 1]['elo'] if forme else 0))
 
 
 def _apres_deux_defaites(parties):
@@ -112,8 +118,10 @@ def niveau(historique, cadence, etapes):
         return None
     record = max(liste[PROVISOIRES:] or liste, key=lambda h: h['elo'])
     durees = collections.Counter(h['controle'] for h in liste[-50:])
+    elos = [h['elo'] for h in liste[-21:]]
+    pas = [abs(b - a) for a, b in zip(elos, elos[1:]) if a != b]      # un compte récent gagne et perd bien plus de points
     return {'elo': liste[-1]['elo'], 'record': record['elo'], 'record_le': record['fin'], 'prochain': next(e['s'] for e in etapes if not e[cadence]),
-            'controle': durees.most_common(1)[0][0], 'jouees': len(liste), 'derniere': liste[-1]['fin'],
+            'pas': round(statistics.median(pas)) if len(pas) > 2 else PAS, 'controle': durees.most_common(1)[0][0], 'jouees': len(liste), 'derniere': liste[-1]['fin'],
             'actif': len(liste) > PROVISOIRES and time.time() - liste[-1]['fin'] < PAUSE}
 
 
@@ -190,6 +198,7 @@ def bilan(parties, cadence, toutes=False):
     b['lab'] = {q: _pour_cent_coups(parties, q) for q in ('moi', 'lui')}
     b['selon'] = _selon_fautes(parties)
     b.update(_fautes(parties))
+    b['etude'] = _etude(parties, LEGERE if b['elo'] >= FORT else FAUTE_GRAVE)
     b.update(_occasions(parties))
     b.update(_pendules(parties))
     b['roque'] = {nom: tranche([p for p in parties if any(x['s'].startswith('O-O') for _, x in coups_de(p, True)) == oui]) for nom, oui in (('oui', True), ('non', False))}
@@ -228,20 +237,30 @@ def _position(p, k):
     return position.fen()
 
 
+def _etude(parties, seuil):
+    """Tes fautes à partir de ce nombre de points perdus : combien, de quel type, à quel moment, et la question qui les aurait évitées."""
+    joues, moments, familles, questions = (collections.Counter() for _ in range(4))
+    for p in parties:
+        for _, x in coups_de(p, True):
+            joues[x['a']] += 1
+            if x['p'] >= seuil and 'k' in x:      # un coup théorique, ou bon au premier regard, n'est pas une faute
+                moments[x['a']] += 1
+                familles[FAMILLE[x['k']]] += 1
+                questions[x['q']] += 1
+    return {'seuil': seuil, 'n': sum(moments.values()), 'phases': [[nom, round(100 * moments[a] / joues[a], 1) if joues[a] else 0] for nom, a in PHASES],
+            'familles': {f: familles[f] for f in FAMILLES}, 'questions': [questions[i] for i in range(5)]}
+
+
 def _fautes(parties):
-    """Tes fautes graves : quand, de quel type, et chaque exemple."""
-    joues, graves, familles, questions, exemples = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter(), []
+    """Tes fautes graves : chaque exemple, sa punition et ton temps de réflexion."""
+    graves, exemples = _etude(parties, FAUTE_GRAVE), []
     temps, temps_faute, punitions = [], [], []
     for p in parties:
         for k, x in coups_de(p, True):
-            joues[x['a']] += 1
             if x['t'] is not None:
                 temps.append(x['t'])
-            if x['p'] < FAUTE_GRAVE or 'k' not in x:      # un coup théorique, ou bon au premier regard, n'est pas une faute
+            if x['p'] < FAUTE_GRAVE or 'k' not in x:
                 continue
-            graves[x['a']] += 1
-            familles[FAMILLE[x['k']]] += 1
-            questions[x['q']] += 1
             if x['t'] is not None:
                 temps_faute.append(x['t'])
             if x.get('rs'):
@@ -250,8 +269,8 @@ def _fautes(parties):
     exemples.sort(key=lambda e: (e['fin'], e['k']), reverse=True)
     vus = collections.Counter()
     gardes = [e for e in exemples if not vus.update([e['fam']]) and vus[e['fam']] <= EXEMPLES]
-    return {'phases': [[nom, round(100 * graves[a] / joues[a], 1) if joues[a] else 0] for nom, a in PHASES], 'familles': {f: familles[f] for f in FAMILLES},
-            'questions': [questions[i] for i in range(5)], 'nfautes': len(exemples), 'exemples': gardes, 'punitions': [sum(punitions), len(punitions)], 'tcoup': mediane(temps), 'tfaute': mediane(temps_faute)}
+    return {'phases': graves['phases'], 'familles': graves['familles'], 'questions': graves['questions'], 'nfautes': graves['n'], 'exemples': gardes,
+            'punitions': [sum(punitions), len(punitions)], 'tcoup': mediane(temps), 'tfaute': mediane(temps_faute)}
 
 
 def niveau_de(parties):
@@ -279,7 +298,8 @@ def _occasions(parties):
 
     reponses = [x['p'] < 10 for p in parties for k, x in coups_de(p, True) if k and p['m'][k - 1]['p'] >= FAUTE_GRAVE]
     seuil = gagnant(niveau_de(parties))
-    return {'gagnant': seuil, 'gachees': sum(echappee(p, seuil) is not None for p in parties), 'sauvees': sum(creux(p) <= 20 for p in parties if p['r'] == 'V'),
+    gachees = [p['r'] for p in parties if echappee(p, seuil) is not None]
+    return {'gagnant': seuil, 'gachees': len(gachees), 'rendus': gachees.count('D') + gachees.count('N') / 2, 'sauvees': sum(creux(p) <= 20 for p in parties if p['r'] == 'V'),
             'punies': [sum(reponses), len(reponses)]}
 
 

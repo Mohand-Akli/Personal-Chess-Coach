@@ -4,9 +4,8 @@ Un répertoire écrit à la main (clé « ouv » de conseils.json) passe avant c
 """
 import collections
 
-from .analyse import DEBUTANT
 from .echecs import Position
-from .explications import fr
+from .explications import DEBUTANT, fr
 from .stats import moyenne, niveau_de, pourcent
 
 RECENTES = 100      # parties étudiées, par couleur : assez pour être sûr, assez peu pour suivre tes changements
