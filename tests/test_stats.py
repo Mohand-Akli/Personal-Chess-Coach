@@ -89,6 +89,34 @@ class Conseils(unittest.TestCase):
                 self.assertEqual(len(c['plan']['cols']), 3)
                 self.assertTrue({but[1] for but in c['plan']['buts']} <= {'pct', 'graves', 'prec', 'sb', 'sn'})
 
+    def test_un_progres_doit_depasser_le_hasard(self):
+        """Vingt parties prises au hasard s'écartent toujours un peu des autres : ce n'est ni un progrès, ni un recul."""
+        for recentes, attendu in (([62, 82] * 10, 0), ([72, 92] * 10, 1), ([48, 68] * 10, -1), ([95] * 9, 0)):
+            with self.subTest(recentes=recentes[:2]):
+                self.assertEqual(stats.ecart([60, 80] * 15, recentes), attendu)
+        modele = fiche(moi='white')
+        parties = [dict(modele, id=str(i), fin=i, moi=dict(modele['moi'], prec=60 + 20 * (i % 2) + 15 * (i >= 30))) for i in range(50)]
+        self.assertEqual(stats.bilan(parties, 'rapide')['evolution'], {'prec': 1, 'graves': 0})
+        self.assertEqual(stats.bilan(parties[:3], 'rapide')['evolution'], {'prec': 0, 'graves': 0})
+
+    def test_ta_meilleure_couleur_aussi(self):
+        def couleur(blancs, noirs):      # tant de victoires sur 25 parties, avec chaque couleur
+            return stats.score([ligne(i, 600, resultat='V' if i // 2 < (blancs, noirs)[i % 2] else 'D') for i in range(50)], 'blitz')['couleur']
+        self.assertEqual([couleur(13, 9), couleur(9, 13), couleur(16, 7), couleur(7, 16)], [0, 0, 1, -1])
+
+    def test_ton_moment_fragile_aussi(self):
+        def fragile(*phases):      # (coups joués, dont fautes) dans l'ouverture, le milieu de partie et la finale
+            return stats._fragile([[True] * fautes + [False] * (joues - fautes) for joues, fautes in phases])
+        self.assertIsNone(fragile((100, 5), (180, 10), (65, 5)))      # 5, 6 et 8 % : rien ne se détache
+        self.assertEqual(fragile((100, 2), (180, 9), (70, 20)), [2, 28.6, 3.9])
+        self.assertIsNone(fragile((10, 0), (6, 1), (0, 0)))
+
+    def test_face_a_tes_adversaires_aussi(self):
+        def face(*ecarts):
+            modele = fiche(moi='white')
+            return stats.bilan([dict(modele, id=str(i), fin=i, moi=dict(modele['moi'], prec=70 + e), lui=dict(modele['lui'], prec=70)) for i, e in enumerate(ecarts)], 'rapide')['face_a_lui']['prec']
+        self.assertEqual([face(*[20, -16] * 10), face(*[20, 4] * 10), face(*[-20, -4] * 10), face(20, 4)], [0, 1, -1, 0])
+
     def test_les_parties_echappees_suivent_ton_niveau(self):
         b, s = self.bilan(24)
         self.assertEqual(b['gagnant'], stats.gagnant(fiche(moi='black')['moi']['elo']))      # la dernière partie du bilan
@@ -98,7 +126,7 @@ class Conseils(unittest.TestCase):
         b, s = self.bilan(24)
         self.assertEqual(b['elo'], fiche(moi='black')['moi']['elo'])
         for famille in b['familles']:
-            seules = dict(b, etude=dict(b['etude'], n=9, familles=dict(dict.fromkeys(b['familles'], 0), **{famille: 9}), phases=[['Ouverture', 0], ['Milieu', 0], ['Finale', 5]]))
+            seules = dict(b, etude=dict(b['etude'], n=9, familles=dict(dict.fromkeys(b['familles'], 0), **{famille: 9}), fragile=[2, 5, 0]))
             textes = [conseils(dict(seules, elo=elo), s, 'rapide')['plan']['cols'] for elo in (300, 999, 1000, 1599, 1600, 2500)]
             with self.subTest(famille=famille):
                 self.assertEqual((textes[0], textes[2], textes[4]), (textes[1], textes[3], textes[5]))

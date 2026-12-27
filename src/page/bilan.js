@@ -2,13 +2,13 @@
 import {$, CADENCES, COMPTEES, ETIQUETTES, NOMS, S, badge, barres, choixPortee, icone, jour, nombre, parties, pendule, pluriel, poser, propre, proposerAnalyses} from './commun.js';
 import {COLONNES} from './partie.js';
 
-// La comparaison entre tes dernières parties (20 en général) et celles d'avant. « seuil » : l'écart qui veut dire quelque chose. « bas » : un chiffre qui doit baisser.
-function evolution({recent, avant}, cle, decimales, seuil, bas) {
-  const ecart = recent[cle] - avant[cle];
-  if (recent[cle] == null || avant[cle] == null || recent.taille < 10) return '';
-  if (Math.abs(ecart) < seuil) return `Stable sur tes ${recent.taille} dernières`;
-  return `${nombre(recent[cle], decimales)}${decimales ? '' : ' %'} sur tes ${recent.taille} dernières, ${ecart < 0 === !!bas ? 'en progrès' : 'en recul'}`;
-}
+// Tes dernières parties analysées, 20 en général. « En progrès » ou « en recul » seulement si le hasard ne suffit pas à l'expliquer. « mieux » : 1 pour un chiffre qui doit monter, -1 sinon.
+const dernieres = ({recent, evolution}, cle, mieux) => recent[cle] == null || recent.taille < 10 ? ''
+  : `${nombre(recent[cle], 1)} sur tes ${recent.taille} dernières${evolution[cle] ? evolution[cle] === mieux ? ', en progrès' : ', en recul' : ''}`;
+
+// Tes victoires dépendent aussi de tes adversaires, plus forts quand tu montes : c'est ton Elo qui dit si tu avances.
+const forme = ({n, forme: {n: taille, pct, points}}) => n < 30 ? ''
+  : `${pct} % sur tes ${taille} dernières, et ${points ? `${pluriel(Math.abs(points), 'point')} de ${points > 0 ? 'plus' : 'moins'}` : 'toujours le même Elo'}`;
 
 const chiffre = (valeur, texte, detail = '') => `<div><div class="num">${valeur}</div><p>${texte} <small>${detail}</small></p></div>`;
 
@@ -18,10 +18,10 @@ export const signature = () => S.etat.conseils[S.cadence]?.main ? `Les textes d�
 export function dessiner() {
   const c = S.cadence, d = S.etat.disc[c], s = d.score, t = S.etat.conseils[c];
   const chiffres = [s.n ? chiffre(`${s.pct} %`, `de victoires sur ${s.n > 1 ? `tes ${s.n} dernières parties` : 'ta seule partie classée'} : ${pluriel(s.v, 'victoire')}, ${pluriel(s.nul, 'nulle')}, ${pluriel(s.d, 'défaite')}`,
-    evolution(s, 'pct', 0, 1.5)) : chiffre('–', 'aucune partie classée ne compte ici pour l’instant')];
+    forme(s)) : chiffre('–', 'aucune partie classée ne compte ici pour l’instant')];
   if (d.n) {
-    chiffres.push(chiffre(nombre(d.prec, 1), `de précision en moyenne, contre ${nombre(d.prec_lui, 1)} pour tes adversaires`, evolution(d, 'prec', 1, 1)),
-      chiffre(nombre(d.graves, 1), `${d.graves > 1 ? 'fautes graves' : 'faute grave'} par partie, contre ${nombre(d.graves_lui, 1)} pour eux`, evolution(d, 'graves', 1, .1, true)));
+    chiffres.push(chiffre(nombre(d.prec, 1), `de précision en moyenne, contre ${nombre(d.prec_lui, 1)} pour tes adversaires`, dernieres(d, 'prec', 1)),
+      chiffre(nombre(d.graves, 1), `${d.graves > 1 ? 'fautes graves' : 'faute grave'} par partie, contre ${nombre(d.graves_lui, 1)} pour eux`, dernieres(d, 'graves', -1)));
     if (d.pendule_d[0] != null) chiffres.push(chiffre(pendule(d.pendule_d[0]) + (d.pendule_d[0] < 20 ? ' s' : ''), 'encore à ta pendule quand tu perds (médiane)'));
   }
   const sortie = [['les Blancs', d.sortie?.blancs], ['les Noirs', d.sortie?.noirs]].filter(x => x[1] != null).map(([camp, v], i) => `${nombre(v)} %${i ? '' : ' de chances de gagner'} avec ${camp}`);
@@ -54,13 +54,13 @@ const selonFautes = ([nom, v, n, d]) => {
 };
 
 function details(d, t) {
-  const {phases, seuil} = d.etude, pire = Math.max(...phases.map(p => p[1]));
+  const {phases, seuil, fragile} = d.etude;
   const ligne = e => `<tr><th scope="row">${ETIQUETTES[e].nom}</th>${['moi', 'lui'].map(q =>
     `<td><span class="nb" style="color:${ETIQUETTES[e].couleur}">${nombre(d.lab[q][e] || 0, 1)}</span></td>`).join(`<td>${badge(e)}</td>`)}</tr>`;
   return `<div class="two">
     <div class="bx"><h2>Tes coups, notés comme sur chess.com</h2><table class="tb">${COLONNES}
       <thead><tr><th>Sur 100 coups</th><td>Toi</td><td></td><td>Eux</td></tr></thead><tbody>${COMPTEES.map(ligne).join('')}</tbody></table></div>
-    <div class="bx"><h2>À quel moment tu fautes</h2>${barres(phases.map(p => [p[0], p[1], p[1] === pire]), ' %', 1)}
+    <div class="bx"><h2>À quel moment tu fautes</h2>${barres(phases.map(([nom, taux], i) => [nom, taux, i === fragile?.[0]]), ' %', 1)}
       <p class="sm mut">Part de tes coups qui font perdre au moins ${seuil} points de chances de gagner.</p>
       ${t.forces?.length ? `<h2 class="suite">Tes forces</h2><ul class="pf">${t.forces.map(([titre, texte]) => `<li><b>${titre}</b> ${texte}</li>`).join('')}</ul>` : ''}</div></div>`;
 }

@@ -44,6 +44,16 @@ def pourcent(a, b):
     return round(100 * a / b) if b else None
 
 
+def ecart(avant, apres, surete=1.65):
+    """1 si ces chiffres sont vraiment plus hauts dans le second groupe, -1 s'ils sont plus bas, 0 si le hasard peut l'expliquer : il ne fait un tel écart qu'une fois sur dix.
+    Tout ce que le coach compare passe par ici. Avec un écart fixe, il annoncerait une différence à presque tous ceux qui ont encore peu de parties."""
+    if min(len(avant), len(apres)) < 10:
+        return 0
+    a, b, n = sum(avant) / len(avant), sum(apres) / len(apres), len(avant) + len(apres)
+    variance = (sum((x - a) ** 2 for x in avant) + sum((x - b) ** 2 for x in apres)) / (n - 2)
+    return 0 if abs(b - a) <= 1e-9 + surete * math.sqrt(variance * (1 / len(avant) + 1 / len(apres))) else 1 if b > a else -1
+
+
 def coups_de(partie, moi):
     """[(indice, coup)] d'un des deux joueurs."""
     blancs = (partie['moi']['c'] == 'w') == moi
@@ -75,6 +85,7 @@ def score(historique, cadence, depuis=math.inf):
     return dict(tranche(recentes), elos=[recentes[0]['elo'], recentes[-1]['elo']] if recentes else None, serie=_apres_deux_defaites(toutes[-300:]),
                 fins=collections.Counter(h['par'] for h in recentes if h['resultat'] == 'D' and h.get('par')),
                 blancs=tranche([h for h in recentes if h['couleur'] == 'w']), noirs=tranche([h for h in recentes if h['couleur'] == 'b']),
+                couleur=ecart(*([h['resultat'] == 'V' for h in recentes if h['couleur'] == c] for c in 'bw')),
                 recent=dict(tranche(recentes[-k:]), taille=k), avant=tranche(recentes[:-k]),
                 forme=dict(tranche(forme), points=forme[-1]['elo'] - recentes[-len(forme) - 1]['elo'] if forme else 0))
 
@@ -195,6 +206,10 @@ def bilan(parties, cadence, toutes=False):
     b['graves_lui'] = moyenne([fautes_graves(p, False) for p in parties])
     b['sortie'] = sortie(parties)
     b['recent'], b['avant'] = dict(tranche(parties[-k:]), taille=min(k, len(parties)), sortie=sortie(parties[-k:])), tranche(parties[:-k])
+    b['evolution'] = {'prec': ecart(*([p['moi']['prec'] for p in liste if p['moi']['prec'] is not None] for liste in (parties[:-k], parties[-k:]))),
+                      'graves': ecart(*([fautes_graves(p) for p in liste] for liste in (parties[:-k], parties[-k:])))}
+    face = {'prec': [p['moi']['prec'] - p['lui']['prec'] for p in parties if None not in (p['moi']['prec'], p['lui']['prec'])], 'graves': [fautes_graves(p) - fautes_graves(p, False) for p in parties]}
+    b['face_a_lui'] = {cle: ecart([0] * len(ecarts), ecarts) for cle, ecarts in face.items()}
     b['lab'] = {q: _pour_cent_coups(parties, q) for q in ('moi', 'lui')}
     b['selon'] = _selon_fautes(parties)
     b.update(_fautes(parties))
@@ -239,16 +254,25 @@ def _position(p, k):
 
 def _etude(parties, seuil):
     """Tes fautes à partir de ce nombre de points perdus : combien, de quel type, à quel moment, et la question qui les aurait évitées."""
-    joues, moments, familles, questions = (collections.Counter() for _ in range(4))
+    moments, familles, questions = {a: [] for _, a in PHASES}, collections.Counter(), collections.Counter()
     for p in parties:
         for _, x in coups_de(p, True):
-            joues[x['a']] += 1
-            if x['p'] >= seuil and 'k' in x:      # un coup théorique, ou bon au premier regard, n'est pas une faute
-                moments[x['a']] += 1
+            faute = x['p'] >= seuil and 'k' in x      # un coup théorique, ou bon au premier regard, n'est pas une faute
+            moments[x['a']].append(faute)
+            if faute:
                 familles[FAMILLE[x['k']]] += 1
                 questions[x['q']] += 1
-    return {'seuil': seuil, 'n': sum(moments.values()), 'phases': [[nom, round(100 * moments[a] / joues[a], 1) if joues[a] else 0] for nom, a in PHASES],
-            'familles': {f: familles[f] for f in FAMILLES}, 'questions': [questions[i] for i in range(5)]}
+    return {'seuil': seuil, 'n': sum(map(sum, moments.values())), 'phases': [[nom, round(100 * sum(moments[a]) / len(moments[a]), 1) if moments[a] else 0] for nom, a in PHASES],
+            'fragile': _fragile(list(moments.values())), 'familles': {f: familles[f] for f in FAMILLES}, 'questions': [questions[i] for i in range(5)]}
+
+
+def _fragile(phases):
+    """[la phase où tu fautes vraiment plus que dans les deux autres, ton taux, celui du reste de la partie], ou None. phases : pour chacune, chaque coup est-il une faute ?"""
+    taux = [sum(coups) / len(coups) if coups else 0 for coups in phases]
+    pire = taux.index(max(taux))
+    reste = [faute for i, coups in enumerate(phases) if i != pire for faute in coups]
+    if ecart(reste, phases[pire], 2.1) > 0:      # la pire des trois s'écarte toujours un peu : il en faut davantage
+        return [pire, round(100 * taux[pire], 1), round(100 * sum(reste) / len(reste), 1)]
 
 
 def _fautes(parties):

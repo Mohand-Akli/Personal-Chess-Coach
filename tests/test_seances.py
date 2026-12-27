@@ -270,15 +270,19 @@ class LesTextes(AvecDesFautes):
         self.assertIn('Dans tes 20 dernières parties : <b>20 victoires</b>, et 20 points de plus.', textes['plan']['moment'])
 
     def test_ce_qu_ils_disent_de_tes_progres(self):
+        """Seulement ce qui dépasse le hasard : des chiffres un peu différents ne disent rien."""
         b = stats.bilan([p for p in self.coach.parties.values()], 'blitz')
         s = stats.score([ligne(n, 500 + 2 * n) for n in range(60)], 'blitz')
         self.assertEqual(s['elos'], [520, 618])
-        b['recent'], b['avant'] = dict(b['recent'], n=20, prec=68.9, graves=2.6), dict(b['avant'], n=40, prec=61.4, graves=2.4)
-        premier = conseils.conseils(b, s, 'blitz')['texte'][0]
-        self.assertIn('de <b>520</b> à <b>618</b>', premier)
-        self.assertIn('68,9', premier)
-        b['recent']['prec'] = 55.0
-        self.assertIn('moins juste', conseils.conseils(b, s, 'blitz')['texte'][0])
+        b['recent'], b['avant'] = dict(b['recent'], n=20, prec=68.9, graves=2.1), dict(b['avant'], n=40, prec=61.4, graves=2.6)
+
+        def dit(prec, graves):
+            return conseils.conseils(dict(b, evolution={'prec': prec, 'graves': graves}), s, 'blitz')['texte'][0]
+        self.assertTrue(dit(0, 0).endswith('est passé de <b>520</b> à <b>618</b>.'), dit(0, 0))
+        self.assertIn('Dans les 20 dernières, tu joues plus juste : précision 68,9, contre 61,4 avant.', dit(1, 0))
+        self.assertIn('tu joues moins juste', dit(-1, 0))
+        self.assertIn('tu fais moins de fautes graves : 2,1 par partie, contre 2,6.', dit(0, -1))
+        self.assertIn('tu fais plus de fautes graves', dit(0, 1))
 
     def test_prises_et_echecs(self):
         b = dict(stats.bilan([p for p in self.coach.parties.values()], 'blitz'), punitions=[131, 219], nfautes=219)
