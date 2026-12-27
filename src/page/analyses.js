@@ -1,5 +1,5 @@
 // « Compléter ton bilan » : tu choisis combien de parties Stockfish analyse, il s'en occupe pendant que tu fais autre chose.
-import {$, CADENCES, NOMS, S, icone, pluriel, poser, reprise, temps} from './commun.js';
+import {$, CADENCES, NOMS, S, analyseEnCours, icone, pluriel, poser, reprise, temps} from './commun.js';
 
 const NOMBRES = [20, 50, 100, 200, 500, 1000];
 let cadence = '', nombre = 100;      // ce que tu as choisi
@@ -50,7 +50,7 @@ export function dessiner() {
     <div class="bx"><h1>Compléter ton bilan</h1>
       <p>Plus Stockfish analyse de parties, plus ton bilan te ressemble : ta précision, tes forces, les erreurs qui reviennent. Il commence par les plus récentes et calcule sur ton appareil.</p></div>
     ${reprise()}
-    <div class="boite" id="lot">${S.tache.file.length ? avancement() : choix()}</div>
+    <div class="boite" id="lot">${analyseEnCours() ? avancement() : choix()}</div>
     <div class="bx"><h2>Où tu en es</h2><div class="jauges">${CADENCES.filter(c => disc[c]).map(c => jauge(`${icone(c)}<b>${NOMS[c]}</b> ${pluriel(disc[c].analysees, 'partie analysée', 'parties analysées')} sur ${disc[c].analysables}`,
         100 * disc[c].analysees / (disc[c].analysables || 1))).join('')}</div></div></div>`);
   annoncer();
@@ -58,7 +58,7 @@ export function dessiner() {
 
 // Pendant les analyses, seul l'avancement change.
 export function avancee() {
-  if ($('#lot') && S.tache.file.length) {
+  if ($('#lot') && analyseEnCours()) {
     if (!$('#lot #arreter')) return dessiner();
     const actif = document.activeElement?.closest('#lot button');      // le clavier reste sur le même bouton
     poser($('#lot'), avancement());

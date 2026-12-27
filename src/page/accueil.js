@@ -1,5 +1,5 @@
-// L'accueil d'un nouveau joueur, la première lecture de ses parties et les réglages.
-import {$, S, api, poser, propre, relire} from './commun.js';
+// L'accueil d'un nouveau joueur, la première lecture de ses parties, les réglages et la sauvegarde.
+import {$, S, api, pluriel, poser, propre, relire} from './commun.js';
 
 const formulaire = (pseudo, exclus, bouton) => `
   <form class="form" id="joueur">
@@ -12,11 +12,16 @@ const formulaire = (pseudo, exclus, bouton) => `
     <div><button class="b1">${bouton}</button></div>
   </form>`;
 
+// Les boutons d'une sauvegarde, et ce que le coach en dit. Aucun type de fichier n'est exigé : un téléphone refuserait ceux qu'il ne connaît pas.
+const boutonsSauvegarde = avant => `<div class="seg">${avant}<button type="button" class="b2" id="ouvrir">Ouvrir une sauvegarde</button></div>
+  <input type="file" id="fichier" hidden><p id="garde" role="status"></p><p class="faux" id="abime" role="alert"></p>`;
+
 export function accueil() {
   poser($('#vue'), `<div class="wrap etroit">
     <h1>Bienvenue</h1>
     <p>Donne ton pseudo chess.com. Le coach lit tes parties publiques, Stockfish cherche tes erreurs, et tout reste sur ton appareil. Aucun mot de passe n’est demandé.</p>
-    ${formulaire('', [], 'Commencer')}</div>`);
+    ${formulaire('', [], 'Commencer')}
+    <div class="bx pied"><p>Tu as déjà le coach sur un autre appareil ? Retrouve toutes tes analyses avec sa sauvegarde.</p>${boutonsSauvegarde('')}</div></div>`);
   if (!matchMedia('(pointer: coarse)').matches) $('#pseudo').focus();      // au doigt, le clavier sortirait tout seul et ferait glisser la page
 }
 
@@ -34,7 +39,73 @@ export function reglages() {
     ${formulaire(e.pseudo, e.exclus, 'Enregistrer')}
     <div class="bx"><h2>Où sont tes données ?</h2>
       <p>${donnees()} Chaque joueur a ses propres données : tu peux changer de pseudo, puis revenir, sans rien perdre.</p></div>
+    <div class="bx"><h2>Sauvegarde</h2>
+      <p>Un seul fichier contient tes parties, tes analyses et ton entraînement. Garde-le de côté, ou envoie-le sur ton ${tactile() ? 'ordinateur' : 'téléphone'} et ouvre-le là-bas dans le coach : tu y retrouves tout.
+        Ouvrir une sauvegarde n’efface rien ici.</p>
+      ${boutonsSauvegarde('<button type="button" class="b1" id="sauvegarder">Sauvegarder</button>')}</div>
+    <div class="bx"><h2>Tes nouvelles parties</h2>
+      <p>Stockfish peut les analyser dès qu’elles arrivent, tant que tu regardes le coach. Il s’arrête quand tu passes à autre chose : il ne ralentit pas la partie que tu joues.</p>
+      <div class="seg" role="group" aria-label="Analyse des nouvelles parties">${[[true, 'Toutes seules'], [false, 'Quand je clique']].map(([oui, nom]) =>
+        `<button type="button" data-auto="${oui}" aria-pressed="${e.auto === oui}">${nom}</button>`).join('')}</div></div>
     <div class="bx"><h2>Stockfish</h2><p>${STOCKFISH}</p></div></div>`);
+}
+
+/* ---- la sauvegarde ---- */
+const tactile = () => matchMedia('(pointer: coarse)').matches;
+
+// Prépare le fichier et l'enregistre. Sur un téléphone qui sait le faire, il s'envoie : là, un fichier enregistré est difficile à retrouver.
+export async function sauvegarder(bouton) {
+  bouton.disabled = true;
+  poser($('#garde'), 'Je prépare ton fichier…');
+  try {
+    const {nom, contenu} = await api('/api/sauvegarde', {}), fichier = new File([Uint8Array.from(atob(contenu), c => c.charCodeAt(0))], nom, {type: 'application/octet-stream'});
+    if (tactile() && navigator.canShare?.({files: [fichier]})) await partager(fichier);
+    else telecharger(fichier);
+  } catch (e) {
+    poser($('#garde'), e.message);
+  }
+  bouton.disabled = false;
+}
+
+function telecharger(fichier) {
+  const lien = Object.assign(document.createElement('a'), {href: URL.createObjectURL(fichier), download: fichier.name});
+  lien.click();
+  setTimeout(() => URL.revokeObjectURL(lien.href), 60000);
+  poser($('#garde'), `C’est fait : « ${propre(fichier.name)} » est dans tes téléchargements.`);
+}
+
+// Le partage n'est permis que juste après un clic. Si préparer le fichier a pris trop de temps, il en faut un second.
+async function partager(fichier) {
+  try {
+    await navigator.share({files: [fichier]});
+    poser($('#garde'), 'C’est fait.');
+  } catch (e) {
+    if (e.name === 'AbortError') return poser($('#garde'), '');      // tu as fermé la fenêtre de partage
+    poser($('#garde'), 'Ton fichier est prêt. <button type="button" class="b1" id="partager">Envoyer ou enregistrer</button>');
+    $('#partager').onclick = () => partager(fichier);
+  }
+}
+
+// Ajoute ici ce que contient une sauvegarde. Rend ce qu'elle a apporté, ou null.
+export async function restaurer(fichier) {
+  const bouton = $('#ouvrir');
+  bouton.disabled = true;
+  bouton.textContent = 'J’ouvre ta sauvegarde…';
+  $('#abime').textContent = '';
+  try {
+    if (fichier.size > 5e7) throw Error('Ce fichier n’est pas une sauvegarde du coach.');
+    const lecteur = new FileReader(), lu = new Promise((suite, echec) => Object.assign(lecteur, {onload: suite, onerror: () => echec(Error('Ce fichier ne peut pas être lu.'))}));
+    lecteur.readAsDataURL(fichier);
+    await lu;
+    const {parties, analyses} = await api('/api/restaurer', {contenu: lecteur.result.split(',')[1] || ''});
+    await relire();
+    return parties || analyses ? `Sauvegarde ouverte : ${pluriel(parties, 'partie')} et ${pluriel(analyses, 'analyse')} en plus.` : 'Sauvegarde ouverte : tu avais déjà tout.';
+  } catch (e) {
+    $('#abime').textContent = e.message;
+    bouton.disabled = false;
+    bouton.textContent = 'Ouvrir une sauvegarde';
+    return null;
+  }
 }
 
 export async function envoyer(form) {

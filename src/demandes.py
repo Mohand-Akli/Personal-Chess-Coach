@@ -73,13 +73,23 @@ def _portee(coach, q):
 
 def _essayer(coach, q):
     if 'id' in q:
-        return coach.essayer(q['id'], q.get('k'), q.get('coups'), q.get('evaluer'))
+        return coach.essayer(q['id'], q.get('k'), q.get('coups'), q.get('evaluer'), q.get('riposte'))
     coach.variante.quitter()      # tu ne regardes plus de partie
     return {}
 
 
 def _trouve(coach, q):
-    coach.retenir(q.get('id'), q.get('k'))
+    coach.retenir(q.get('id'), q.get('k'), q.get('punie'))
+    return {}
+
+
+def _finie(coach, q):
+    coach.finir(q.get('id'))
+    return {}
+
+
+def _regler(coach, q):
+    coach.regler(q.get('auto'))
     return {}
 
 
@@ -93,4 +103,11 @@ ACTIONS = {
     '/api/portee': _portee,
     '/api/variante': _essayer,
     '/api/trouve': _trouve,
+    '/api/dose': lambda coach, q: coach.dose(q.get('cadence'), q.get('encore')),
+    '/api/reviser': lambda coach, q: coach.reviser(q.get('id'), q.get('k'), q.get('juste')),
+    '/api/finie': _finie,
+    '/api/ouverture': lambda coach, q: coach.repeter(q.get('couleur'), q.get('coups'), q.get('evaluer'), q.get('riposte')),
+    '/api/regler': _regler,
+    '/api/sauvegarde': lambda coach, q: coach.sauvegarder(),
+    '/api/restaurer': lambda coach, q: coach.restaurer(q.get('contenu')),
 }

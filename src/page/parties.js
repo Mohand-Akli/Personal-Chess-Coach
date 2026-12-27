@@ -1,5 +1,5 @@
 // « Mes parties » : la liste. Un clic ouvre la partie, et la fait d'abord analyser si besoin.
-import {$, RESULTATS, S, api, badge, boutonAnalyses, combien, icone, jour, nombre, patience, pluriel, poser, propre, quand, relire, reprise} from './commun.js';
+import {$, RESULTATS, S, api, badge, boutonAnalyses, combien, analyseEnCours, icone, jour, nombre, patience, pause, pluriel, poser, propre, quand, relire, reprise} from './commun.js';
 
 const L = {cadence: null, resultat: 'tout', limite: 40};
 const FILTRES = [['tout', 'Toutes'], ['V', 'Victoires'], ['D', 'Défaites'], ['N', 'Nulles']];
@@ -58,26 +58,24 @@ const marquer = id => {
   if (noeud && p) poser(noeud, resume(p));
 };
 
-const attendre = ms => new Promise(suite => setTimeout(suite, ms));
-
 // Suit les analyses jusqu'à la dernière. « changement » est appelé à chaque partie finie, « fin » quand la file est vide.
 let suivi = false;
 export async function suivre({avancee, changement, fin}) {
   if (suivi) return;
   suivi = true;
   try {
-    let faites = S.tache.faites;
+    let {faites} = S.tache, avant = [];
     while (true) {
-      const avant = S.tache.file;
       avancee();
-      for (const id of new Set([...avant, ...S.tache.file].slice(0, 40))) marquer(id);
+      for (const id of new Set([...avant, ...S.tache.file].slice(0, 40))) marquer(id);      // celle qui vient de sortir de la file aussi
+      avant = S.tache.file;
       if (S.tache.faites !== faites) {
         faites = S.tache.faites;
         await relire();
         changement();
       }
       if (!S.tache.file.length) break;
-      await attendre(350);
+      await pause(350);
       S.tache = await api('/api/tache');
     }
     fin(S.tache.erreur);
@@ -88,7 +86,7 @@ export async function suivre({avancee, changement, fin}) {
 
 export const texteAvancement = () => {
   const {file, fait, total, faites} = S.tache;
-  if (!file.length) return '';
+  if (!analyseEnCours()) return '';
   if (S.tache.coupure) return 'chess.com ne répond pas. Les analyses reprendront toutes seules.';
   const part = Math.round(100 * (fait || 0) / (total || 100));
   return file.length === 1 && !faites ? `Stockfish analyse ta partie : ${part} %.` : `Stockfish analyse tes parties : ${pluriel(faites, 'prête')} sur ${faites + (S.tache.sautees || 0) + file.length}.`;

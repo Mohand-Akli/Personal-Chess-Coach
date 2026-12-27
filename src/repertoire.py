@@ -4,9 +4,10 @@ Un répertoire écrit à la main (clé « ouv » de conseils.json) passe avant c
 """
 import collections
 
+from .analyse import DEBUTANT
 from .echecs import Position
 from .explications import fr
-from .stats import moyenne, pourcent
+from .stats import moyenne, niveau_de, pourcent
 
 RECENTES = 100      # parties étudiées, par couleur : assez pour être sûr, assez peu pour suivre tes changements
 MINIMUM = 5         # en dessous, on ne peut rien dire d'une couleur
@@ -39,6 +40,56 @@ def _camp(jouees, analysees, livre, blancs):
             'placeTitre': 'Tes premiers coups' if blancs else 'Tes premiers coups contre 1.%s' % fr(_principal(debuts)), 'place': _habitudes(debuts, blancs),
             'lignes': _connues(jouees, debuts, livre, blancs) + _a_apprendre(fautes) + _cadeaux(cadeaux),
             'errTitre': 'À corriger avec ' + camp, 'err': _a_corriger(analysees, fautes)}
+
+
+def reponses(historique, parties, couleur, sans, coups):
+    """Ce que tes adversaires ont joué dans la position où mènent ces coups, quand tu avais cette couleur : {coup en SAN ou en UCI: nombre de fois}.
+    Les mêmes coups sont donnés deux fois : en SAN pour l'historique, qui ne garde que les dix premiers, et en UCI pour les parties analysées."""
+    return _suites(_debuts(historique, couleur, len(sans)), sans, Position.lire_san) or _suites(
+        ([x['u'] for x in p['m'][:len(coups) + 1]] for p in parties.values() if p.get('compte', True) and p['moi']['c'] == couleur and len(p['m']) > len(coups)),
+        coups, Position.lire_uci)
+
+
+def voisines(historique, couleur, sans):
+    """Ce qu'ils ont joué quand ils avaient fait les mêmes coups, et toi aussi, sauf un. De quoi leur ressembler dans une position que tu n'as jamais eue."""
+    moi, n, suites = 'wb'.index(couleur), len(sans), collections.Counter()
+    miens, siens = [collections.Counter(map(_nu, sans[i::2])) for i in (moi, 1 - moi)]
+    for debut in _debuts(historique, couleur, n):
+        if collections.Counter(map(_nu, debut[1 - moi:n:2])) == siens and sum((miens - collections.Counter(map(_nu, debut[moi:n:2]))).values()) <= 1:
+            suites[debut[n]] += 1
+    return suites
+
+
+def _debuts(historique, couleur, n):
+    """Tes débuts de partie avec cette couleur, s'ils comptent plus de n demi-coups."""
+    return [debut for debut in (h['debut'].split() for h in historique if h['couleur'] == couleur and not h['exclu']) if len(debut) > n]
+
+
+def _nu(coup):
+    """Le nom d'un coup change avec l'ordre : Cge2 ou Ce2, Fb5 ou Fb5+. Ici, non."""
+    return coup[0] + coup.rstrip('+#')[-2:] if coup[0] in 'NBRQK' else coup.rstrip('+#')
+
+
+def _suites(debuts, coups, lire):
+    """Compte ce qui a été joué juste après ces coups, ou après les mêmes dans un autre ordre, quand il mène à la même position."""
+    def position(ordre):
+        p = Position()
+        for coup in ordre:
+            p = p.jouer(lire(p, coup))
+        return p.cle()
+
+    n, camps, suites, meme = len(coups), [sorted(map(_nu, coups[i::2])) for i in (0, 1)], collections.Counter(), {tuple(coups): True}
+    for debut in debuts:
+        ordre = tuple(debut[:n])
+        if ordre not in meme:
+            possible = all(_nu(coup) in camps[i % 2] for i, coup in enumerate(ordre)) and [sorted(map(_nu, ordre[i::2])) for i in (0, 1)] == camps
+            try:
+                meme[ordre] = possible and position(ordre) == position(coups)
+            except ValueError:      # une partie illisible
+                meme[ordre] = False
+        if meme[ordre]:
+            suites[debut[n]] += 1
+    return suites
 
 
 # ---------------------------------------------------------------- ce que tu joues
@@ -202,6 +253,8 @@ def _a_corriger(parties, fautes):
         x = partie['m'][k]
         liste.append(['Évite %s%s' % (_numero(k), x['s']), 'Vu %d fois. %s' % (len(groupe), x['x'])])
     if len(parties) >= 10:
+        debutant = niveau_de(parties) < DEBUTANT
+
         def tes_coups(p, n):
             return [x for x in p['m'][0 if p['moi']['c'] == 'w' else 1::2]][:n]
 
@@ -212,10 +265,13 @@ def _a_corriger(parties, fautes):
             longues = [p for p in parties if len(p['m']) >= 24]
             touchees = [p for p in longues if test(p)]
             if longues and len(touchees) >= seuil * len(longues):
-                gagne, reste = pourcent(sum(p['r'] == 'V' for p in touchees), len(touchees)), [p for p in longues if p not in touchees]
+                reste = [p for p in longues if p not in touchees]
+                gagne, autrement = (pourcent(sum(p['r'] == 'V' for p in l), len(l)) if l else 0 for l in (touchees, reste))
+                if not debutant and not (len(reste) >= 5 and gagne <= autrement - 10):
+                    continue      # plus haut, de bonnes ouvertures font exprès de ne pas suivre ces principes : seul le résultat compte
                 texte = texte % pourcent(len(touchees), len(longues))
                 if len(reste) >= 5:
-                    texte += ' Tu gagnes alors %d %% de tes parties, contre %d %% autrement.' % (gagne, pourcent(sum(p['r'] == 'V' for p in reste), len(reste)))
+                    texte += ' Tu gagnes alors %d %% de tes parties, contre %d %% autrement.' % (gagne, autrement)
                 liste.append([titre, texte])
     return liste
 

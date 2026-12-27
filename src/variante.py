@@ -1,8 +1,11 @@
 """Les coups que tu essaies sur l'échiquier d'une partie analysée : ce qui est permis, et ce que Stockfish en pense.
 
 Un seul Stockfish s'en occupe, à côté de ceux qui analysent les parties. Il met une demi-seconde à démarrer : il reste donc prêt entre deux coups,
-et s'arrête quand tu ne joues plus. La position affichée passe avant tout : un nouveau coup interrompt la recherche en cours."""
+et s'arrête quand tu ne joues plus. La position affichée passe avant tout : un nouveau coup interrompt la recherche en cours.
+
+Il peut aussi jouer à la place de ton adversaire (« riposte ») : pour finir une partie gagnée, ou pour réviser ton ouverture."""
 import math
+import random
 import threading
 
 from . import analyse, moteur
@@ -10,6 +13,9 @@ from .echecs import Position
 from .explications import fr
 
 EFFORTS = RAPIDE, NORMAL, PROFOND = 10000, 60000, 250000      # nœuds : une première idée, puis les deux efforts d'une analyse
+RIPOSTE = 30000      # nœuds pour comparer toutes ses réponses, quand il joue à la place de ton adversaire
+SOUPLESSE = 100      # en centièmes de pion : à cet écart, un joueur à 600 Elo préfère presque trois fois sur quatre le meilleur de deux coups
+SUITE = 5            # demi-coups de la suite prévue que la page peut dérouler
 REPOS = 90      # secondes sans nouveau coup avant d'arrêter Stockfish
 
 
@@ -25,12 +31,14 @@ class Variante:
         with self.coach.verrou:
             self.partie, self.affichee, self.panne = None, None, None
             # Une position a pour nom tous les coups qui y mènent, depuis le début de la partie.
-            self.positions, self.permis, self.avis, self.lignes = {(): Position()}, {}, {}, {}
+            self.positions, self.permis, self.avis, self.lignes, self.ripostes = {(): Position()}, {}, {}, {}, {}
             self.reveil.set()
 
-    def montrer(self, partie, k, coups, evaluer):
+    def montrer(self, partie, k, coups, evaluer, riposte=None, connues=None):
         """La position après les k premiers coups de la partie, puis ceux que tu essaies : ce qui y est permis, et ce que Stockfish en pense déjà.
-        « evaluer » : qu'il la cherche, s'il ne la connaît pas encore. La page redemande alors jusqu'à « fini »."""
+        « evaluer » : qu'il la cherche, s'il ne la connaît pas encore. La page redemande alors jusqu'à « fini ».
+        « riposte » : qu'il y joue ensuite le coup de ton adversaire. C'est un nombre tiré par la page : le même redonne les mêmes réponses, un autre en essaie de nouvelles.
+        « connues » : combien de fois tu as rencontré chaque réponse. Il choisit alors parmi elles, sans rien calculer."""
         if not isinstance(k, int) or not 0 <= k <= len(partie['m']) or not isinstance(coups, list):
             raise ValueError('Cette position est introuvable.')
         if partie is not self.partie:
@@ -38,14 +46,19 @@ class Variante:
             self.partie = partie
         tout = tuple([x['u'] for x in partie['m'][:k]] + [str(uci) for uci in coups])
         self._jouer(tout, k)
+        if connues:
+            self.ripostes[tout] = connues
         if evaluer:
-            self._evaluer(tout, k)
+            self._evaluer(tout, k, bool(riposte))
         p, permis, suites = self.positions[tout], self._permis(tout), self._avis(tout)[1]
         mieux, lignes = suites[0]['pv'][0] if suites and permis else None, [partie['m'][k - 1]] if k else [None]
         for n in range(k + 1, len(tout) + 1):
             lignes.append(self._ligne(tout[:n], lignes[-1]))
-        return {'permis': permis, 'fin': None if permis else 'mat' if p.en_echec() else 'pat', 'm': lignes[1:],
-                'mieux': {'u': mieux, 's': fr(p.san(p.lire_uci(mieux)))} if mieux else None, 'fini': bool(evaluer) and not self._a_chercher(), 'panne': self.panne}
+        chances = riposte and self.ripostes.get(tout)
+        fin = ('mat' if p.en_echec() else 'pat') if not permis else nulle([self.positions[tout[:n]] for n in range(len(tout) + 1)]) if riposte else None
+        return {'permis': permis, 'fin': fin, 'm': lignes[1:], 'mieux': {'u': mieux, 's': fr(p.san(p.lire_uci(mieux)))} if mieux else None,
+                'suite': suites[0]['pv'][:SUITE] if suites else [], 'riposte': tirer(chances, riposte, tout) if chances and not fin else None,
+                'fini': bool(evaluer) and not self._a_chercher(), 'panne': self.panne}
 
     # ------------------------------------------------------------ les règles du jeu
     def _jouer(self, coups, k):
@@ -66,9 +79,9 @@ class Variante:
         return self.permis[coups]
 
     # ------------------------------------------------------------ Stockfish
-    def _evaluer(self, coups, k):
-        if (coups, k) != self.affichee:
-            self.affichee, self.panne = (coups, k), None
+    def _evaluer(self, coups, k, riposte):
+        if (coups, k, riposte) != self.affichee:
+            self.affichee, self.panne = (coups, k, riposte), None
             self.reveil.set()
         if self._a_chercher() and not self.occupe:
             self.occupe = True
@@ -79,13 +92,16 @@ class Variante:
         et de ce qu'a coûté le coup d'avant : de proche en proche, il lui faut tout l'essai."""
         if not self.affichee or self.panne:
             return None
-        coups, k = self.affichee
-        if self._permis(coups) and not self._avis(coups)[1]:
+        coups, k, riposte = self.affichee
+        permis, essai = self._permis(coups), [coups[:n] for n in range(len(coups), k - 1, -1)]
+        if permis and not self._avis(coups)[1]:
             return coups, RAPIDE, 2
-        essai = [coups[:n] for n in range(len(coups), k - 1, -1)]
-        for position, effort in [(p, NORMAL) for p in essai] + [(p, PROFOND) for p in essai[:2]]:
-            if self._permis(position) and self.avis.get(position, (0,))[0] < effort:
-                return position, effort, 2
+        for positions, effort in (essai, NORMAL), (essai[:2], PROFOND):
+            if effort == PROFOND and riposte:      # un duel : il répond dès que ton coup a son étiquette, puis t'attend
+                return (coups, RIPOSTE, len(permis)) if permis and coups not in self.ripostes else None
+            for position in positions:
+                if self._permis(position) and self.avis.get(position, (0,))[0] < effort:
+                    return position, effort, 2
         return None
 
     def _travailler(self):
@@ -104,7 +120,9 @@ class Variante:
                     self.occupe, self.panne = False, str(e) or repr(e)
                 return
             with self.coach.verrou:
-                if suites:
+                if suites and demande[1] == RIPOSTE:
+                    self.ripostes[demande[0]] = affaiblir(suites, self.partie['lui']['elo'])      # de quoi tirer sa réponse au sort
+                elif suites:
                     self.avis[demande[0]] = demande[1], suites
                 elif not demande and not self.reveil.is_set():
                     self.occupe = False
@@ -151,7 +169,7 @@ class Variante:
             suivants = coups + (ici[1][0]['pv'][0],)
             self._jouer(suivants, len(suivants))
             reponse = [self._coup(suivants, ici[1], [apres(ici[1][0])])]
-        connu = self.positions[coups].cle() in livre.positions      # le livre lit les coups écrits dans le nom d'une ouverture
+        connu = self.positions[coups].cle() in livre.positions or coups in self.coach.theorie()      # le livre lit les coups écrits dans le nom d'une ouverture
         d = {'coups': precedent + [x] + reponse, 'elo': self.partie['moi']['elo'], 'elo_lui': self.partie['lui']['elo'],
              'ouverture': ('1...' if precedent else '1.') + x['san'] if connu else ''}
         analyse.etiqueter(d, livre)
@@ -170,6 +188,38 @@ class Variante:
 
     def _mien(self, n):
         return (n % 2 == 0) == (self.partie['moi']['c'] == 'w')
+
+
+def souplesse(elo, chances):
+    """De combien l'ordinateur se trompe volontiers, en centièmes de pion, quand il joue comme quelqu'un de cet Elo à qui il reste ces chances de gagner.
+    À égalité, un joueur se trompe deux fois moins tous les 800 points d'Elo. Dans une position perdue, tout le monde se trompe à peu près autant.
+    Réglé sur 3 600 positions de vraies parties, de 200 à 2700 Elo : à chaque niveau, l'ordinateur perd en moyenne autant de chances de gagner par coup
+    que ces joueurs, à un point près."""
+    perdue = max(0, min(1, (35 - chances) / 25))
+    return SOUPLESSE * (perdue + (1 - perdue) * 2 ** ((600 - max(200, min(2800, elo or 1000))) / 800))
+
+
+def affaiblir(suites, elo):
+    """Le poids de chaque réponse quand l'ordinateur joue comme un adversaire de cet Elo : la meilleure est la plus probable, une bien moins bonne ne sort presque jamais.
+    Il punit donc tes grosses fautes, mais se trompe assez souvent pour que tu puisses gagner."""
+    valeurs = {e['pv'][0]: max(-1500, min(1500, e['v'])) if e['t'] == 'cp' else math.copysign(2000, e['v'] - .5) - 10 * e['v'] for e in suites}
+    ecart = souplesse(elo, max(analyse.chances(e) for e in suites))
+    return {coup: math.exp((v - max(valeurs.values())) / ecart) for coup, v in valeurs.items()}
+
+
+def tirer(poids, graine, coups):
+    """Une réponse au hasard, selon ces poids. La même graine donne toujours la même dans cette position : la page peut redemander."""
+    return random.Random('%s %s' % (graine, ' '.join(coups))).choices(list(poids), list(poids.values()))[0]
+
+
+def nulle(positions):
+    """Pourquoi la partie s'arrête sans vainqueur dans la dernière de ces positions : « repetition », « materiel » ou « cinquante » (coups sans prise ni coup de pion)."""
+    p = positions[-1]
+    if sum(q.cle() == p.cle() for q in positions) >= 3:
+        return 'repetition'
+    if ''.join(x for x in p.cases if x not in '.kK').upper() in ('', 'B', 'N'):
+        return 'materiel'
+    return 'cinquante' if p.demi_coups >= 100 else None
 
 
 def apres(e):

@@ -2,25 +2,26 @@
 import {$, CADENCES, COMPTEES, ETIQUETTES, NOMS, S, badge, barres, choixPortee, icone, jour, nombre, parties, pendule, pluriel, poser, propre, proposerAnalyses} from './commun.js';
 import {COLONNES} from './partie.js';
 
-// La comparaison entre tes dernières parties (20 en général) et celles d'avant. « bas » : un chiffre qui doit baisser.
-function evolution({recent, avant}, cle, decimales, bas) {
+// La comparaison entre tes dernières parties (20 en général) et celles d'avant. « seuil » : l'écart qui veut dire quelque chose. « bas » : un chiffre qui doit baisser.
+function evolution({recent, avant}, cle, decimales, seuil, bas) {
   const ecart = recent[cle] - avant[cle];
   if (recent[cle] == null || avant[cle] == null || recent.taille < 10) return '';
-  if (Math.abs(ecart) < (decimales ? .1 : 1.5)) return `Stable sur tes ${recent.taille} dernières`;
+  if (Math.abs(ecart) < seuil) return `Stable sur tes ${recent.taille} dernières`;
   return `${nombre(recent[cle], decimales)}${decimales ? '' : ' %'} sur tes ${recent.taille} dernières, ${ecart < 0 === !!bas ? 'en progrès' : 'en recul'}`;
 }
 
 const chiffre = (valeur, texte, detail = '') => `<div><div class="num">${valeur}</div><p>${texte} <small>${detail}</small></p></div>`;
 
-export const signature = () => S.etat.date ? `Les textes d’analyse ont été écrits le ${jour(S.etat.date)}. Les chiffres, eux, suivent tes parties.` : '';
+// Des textes écrits à la main ont une date. Ceux du coach suivent tes parties, comme les chiffres.
+export const signature = () => S.etat.conseils[S.cadence]?.main ? `Les textes d’analyse ont été écrits le ${jour(S.etat.date)}. Les chiffres, eux, suivent tes parties.` : '';
 
 export function dessiner() {
   const c = S.cadence, d = S.etat.disc[c], s = d.score, t = S.etat.conseils[c] || {texte: [`Tes résultats en ${c}. Le détail de tes erreurs demande l’analyse de Stockfish.`]};
   const chiffres = [s.n ? chiffre(`${s.pct} %`, `de victoires sur ${s.n > 1 ? `tes ${s.n} dernières parties` : 'ta seule partie classée'} : ${pluriel(s.v, 'victoire')}, ${pluriel(s.nul, 'nulle')}, ${pluriel(s.d, 'défaite')}`,
-    evolution(s, 'pct', 0)) : chiffre('–', 'aucune partie classée ne compte ici pour l’instant')];
+    evolution(s, 'pct', 0, 1.5)) : chiffre('–', 'aucune partie classée ne compte ici pour l’instant')];
   if (d.n) {
-    chiffres.push(chiffre(nombre(d.prec, 1), `de précision en moyenne, contre ${nombre(d.prec_lui, 1)} pour tes adversaires`, evolution(d, 'prec', 1)),
-      chiffre(nombre(d.graves, 1), `${d.graves > 1 ? 'fautes graves' : 'faute grave'} par partie, contre ${nombre(d.graves_lui, 1)} pour eux`, evolution(d, 'graves', 1, true)));
+    chiffres.push(chiffre(nombre(d.prec, 1), `de précision en moyenne, contre ${nombre(d.prec_lui, 1)} pour tes adversaires`, evolution(d, 'prec', 1, 1)),
+      chiffre(nombre(d.graves, 1), `${d.graves > 1 ? 'fautes graves' : 'faute grave'} par partie, contre ${nombre(d.graves_lui, 1)} pour eux`, evolution(d, 'graves', 1, .1, true)));
     if (d.pendule_d[0] != null) chiffres.push(chiffre(pendule(d.pendule_d[0]), 'encore à ta pendule quand tu perds (médiane)'));
   }
   poser($('#vue'), `<div class="wrap">

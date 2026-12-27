@@ -229,6 +229,91 @@ class CeQuePenseStockfish(AvecUnePartie):
             self.assertAlmostEqual(analyse.chances(variante.evaluation(chances)), chances, delta=.05)
 
 
+class ContreLOrdinateur(AvecUnePartie):
+    """Pour finir une partie gagnée, l'ordinateur joue à la place de ton adversaire, sans être trop fort."""
+
+    def test_il_repond_apres_ton_etiquette(self):
+        permis = self.montrer('e2e4', evaluer=False)['permis']
+
+        def repondre(coups, effort, variantes):
+            return suites((20, 'a7a6 b2b3'), (10, 'a7a5 b2b3')) if variantes == 2 else suites(*[(0, u) for u in permis])
+        self.assertIsNone(self.coach.essayer('1858', 0, ['e2e4'], True, 7)['riposte'])
+        travail, faites = self.recherches[-1][0], []
+        etape = travail.send(None)
+        while etape.demande:
+            faites.append((len(etape.demande[0]), *etape.demande[1:]))
+            etape = travail.send(repondre(*etape.demande))
+        travail.close()
+        self.assertEqual(faites, [(1, 10000, 2), (1, 60000, 2), (0, 60000, 2), (1, variante.RIPOSTE, 20)])      # et il s'arrête là : c'est à toi
+        r = self.coach.essayer('1858', 0, ['e2e4'], True, 7)
+        self.assertIn(r['riposte'], r['permis'])
+        self.assertEqual({self.coach.essayer('1858', 0, ['e2e4'], True, 7)['riposte'] for _ in range(20)}, {r['riposte']})      # la page redemande : il ne change pas d'avis
+        self.assertGreater(len({self.coach.essayer('1858', 0, ['e2e4'], True, graine)['riposte'] for graine in range(1, 60)}), 10)      # une nouvelle partie : d'autres réponses
+        self.assertEqual((r['m'][0]['c'], r['mieux']['s']), ('theorique', 'a6'))      # comparer toutes ses réponses ne change pas ton étiquette
+        self.assertIsNone(self.montrer('e2e4')['riposte'])
+
+    def test_une_reponse_connue_ne_se_calcule_pas(self):
+        r = self.coach.variante.montrer(self.partie, 0, ['e2e4'], True, 7, {'e7e5': 3})
+        self.assertEqual(r['riposte'], 'e7e5')
+        travail, efforts = self.recherches[-1][0], []
+        etape = travail.send(None)
+        while etape.demande:
+            efforts.append(etape.demande[1])
+            etape = travail.send(suites((20, 'a7a6 b2b3'), (10, 'a7a5 b2b3')))
+        travail.close()
+        self.assertEqual(efforts, [variante.RAPIDE, variante.NORMAL, variante.NORMAL])      # juste de quoi noter ton coup
+
+    def test_il_punit_les_grosses_fautes_et_joue_souvent_autre_chose(self):
+        def frequence(coup, *trouvees):
+            poids = variante.affaiblir(suites(*trouvees), 600)
+            return poids[coup] / sum(poids.values())
+        self.assertGreater(frequence('a', (600, 'a'), (20, 'b'), (0, 'c')), .97)
+        self.assertGreater(frequence('a', ('1', 'a'), (1400, 'b')), .9)
+        self.assertLess(frequence('b', (-900, 'a'), ('-1', 'b')), .05)      # il ne se laisse pas mater tout de suite
+        self.assertTrue(.2 < frequence('a', (30, 'a'), (20, 'b'), (10, 'c')) < .6)
+        self.assertEqual(frequence('a', ('-1', 'a')), 1)
+
+    def test_il_joue_comme_un_adversaire_de_ce_niveau(self):
+        def frequence(elo, *trouvees):
+            poids = variante.affaiblir(suites(*trouvees), elo)
+            return poids['a'] / sum(poids.values())
+        a_egalite, perdue = [(20, 'a'), (-60, 'b'), (-130, 'c')], [(-900, 'a'), (-980, 'b'), (-1050, 'c')]
+        frequences = [frequence(elo, *a_egalite) for elo in (200, 600, 1200, 1800, 2400)]
+        self.assertEqual(frequences, sorted(set(frequences)))      # plus ton adversaire est fort, plus souvent il trouve le meilleur coup
+        self.assertLess(frequences[0], .55)
+        self.assertGreater(frequences[-1], .95)
+        self.assertAlmostEqual(frequence(200, *perdue), frequence(2400, *perdue))      # dans une position perdue, tout le monde se trompe autant
+        self.assertGreater(frequence(2400, *perdue), .5)
+        self.assertEqual(frequence(None, *a_egalite), frequence(1000, *a_egalite))
+        self.assertEqual(frequence(3300, *a_egalite), frequence(2800, *a_egalite))      # au-delà des niveaux mesurés, il ne change plus
+
+    def test_c_est_l_elo_de_ton_adversaire_qui_compte(self):
+        self.partie['moi']['elo'], self.partie['lui']['elo'] = 600, 2300
+        self.coach.essayer('1858', 0, ['e2e4'], True, 7)
+        travail = self.recherches[-1][0]
+        self.addCleanup(travail.close)
+        etape = travail.send(None)
+        while etape.demande:
+            etape = travail.send(suites((20, 'a7a6 b2b3'), (-80, 'a7a5 b2b3')))
+        self.assertEqual(self.coach.variante.ripostes['e2e4',], variante.affaiblir(suites((20, 'a7a6'), (-80, 'a7a5')), 2300))
+
+    def test_les_nulles(self):
+        cavaliers = 'g1f3 g8f6 f3g1 f6g8 '
+        for coups, attendu in ((cavaliers, None), (cavaliers * 2, 'repetition'), (PAT, 'pat')):
+            with self.subTest(coups=coups):
+                self.assertEqual(self.coach.essayer('1858', 0, coups.split(), True, 7)['fin'], attendu)
+        self.assertIsNone(self.montrer(cavaliers * 2)['fin'])      # quand tu essaies des coups dans une partie, tu peux revenir en arrière
+        for fen, attendu in (('8/8/4k3/8/8/3K4/8/8 w - - 0 1', 'materiel'), ('8/8/4k3/8/8/3KN3/8/8 w - - 0 1', 'materiel'), ('8/8/4k3/8/8/3KP3/8/8 w - - 0 1', None),
+                             ('8/8/4k3/8/8/3KR3/8/8 w - - 100 90', 'cinquante'), ('8/8/3bk3/8/8/3KN3/8/8 w - - 0 1', None)):
+            with self.subTest(fen=fen):
+                self.assertEqual(variante.nulle([Position(fen)]), attendu)
+
+    def test_la_suite_prevue(self):
+        self.derouler(lambda *_: suites((50, 'g1f3 b8c6 f1b5 a7a6 b5a4 g8f6 e1g1'), (30, 'd2d4 e5d4')), k=2)
+        self.assertEqual(self.montrer(k=2)['suite'], ['g1f3', 'b8c6', 'f1b5', 'a7a6', 'b5a4'])
+        self.assertEqual(self.montrer('a2a3', k=2)['suite'], [])
+
+
 class ParLaPage(AvecUnePartie):
     def demander(self, corps):
         return demandes.repondre(self.coach, '/api/variante', json.dumps(corps))
