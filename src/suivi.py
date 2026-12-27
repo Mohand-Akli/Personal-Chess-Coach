@@ -6,27 +6,34 @@ Tout est rangé dans le dossier « donnees », sur ton appareil :
 - joueurs/<pseudo>/guet.json : jusqu'à quelle heure toutes tes parties sont là ;
 - joueurs/<pseudo>/parties/<id>.json : les parties analysées ;
 - joueurs/<pseudo>/photos.json : les adresses des photos de profil ;
+- joueurs/<pseudo>/trouves.json, revisions.json, finies.json : ce que tu as réussi en t'entraînant (voir entrainement.py) ;
 - joueurs/<pseudo>/conseils.json : des conseils écrits à la main (facultatif, voir conseils.py et repertoire.py).
+
+sauvegarde.py en fait un seul fichier, à garder ou à ouvrir sur un autre appareil.
 """
 import collections
 import contextlib
+import datetime
+import itertools
 import json
 import math
 import os
 import threading
 import time
 
-from . import analyse, chesscom, conseils, moteur, stats
+from . import analyse, chesscom, conseils, entrainement, moteur, sauvegarde, stats
 from .echecs import lire_pgn
 from .guet import Guet
 from .ouvertures import Livre
-from .repertoire import repertoire
+from . import repertoire
 from .variante import Variante
 
 JOUR = 86400
 COUPURE = 30      # secondes avant de réessayer, quand chess.com ne répond pas pendant de longues analyses
 ECHECS = 3        # parties impossibles à analyser, coup sur coup, avant de tout arrêter
 DUREE = 20        # secondes pour analyser une partie, avant d'avoir pu le mesurer ici
+PARTAGES = 'exclus', 'toutes', 'auto'      # les réglages qu'une sauvegarde emporte. Les autres dépendent de l'appareil
+PERIME = 10       # parties jouées depuis, et des conseils écrits à la main laissent la place à ceux que le coach tire de tes chiffres
 
 
 class Refus(Exception):
@@ -63,6 +70,11 @@ def ecrire(chemin, contenu):
     os.replace(chemin + '.tmp', chemin)
 
 
+def aujourdhui():
+    """Le jour, sous forme de nombre, à l'heure de l'appareil."""
+    return datetime.date.today().toordinal()
+
+
 def trop_courte(ligne):
     """Moins de trois coups chacun : rien à analyser, sauf si c'est un mat."""
     coups = ligne['debut'].split()
@@ -93,8 +105,8 @@ class Coach:
 
     def _charger(self, pseudo):
         self.pseudo = pseudo if chesscom.pseudo_valide(pseudo) else None
-        self.historique, self.parties, self.photos, self.ecrits, self.trouves = [], {}, {}, {}, []
-        self._repertoire = (None, None)
+        self.historique, self.parties, self.photos, self.ecrits, self.trouves, self.finies, self.revisions = [], {}, {}, {}, [], [], {}
+        self._repertoire, self._ouvertures, self._reponses, self._theorie = (None, None), {}, {}, (None, None)
         self.reste = []          # parties d'une longue analyse que la fermeture du coach, ou une panne, a interrompue
         self.oublier_bilans()
         self.ratees = set()      # parties que Stockfish n'a pas pu analyser : on ne les propose plus d'office
@@ -103,7 +115,8 @@ class Coach:
         if self.pseudo:
             self.historique = lire(self._du_joueur('historique.json'), [])
             self.photos = lire(self._du_joueur('photos.json'), {})
-            self.trouves = lire(self._du_joueur('trouves.json'), [])
+            self.trouves, self.finies = lire(self._du_joueur('trouves.json'), []), lire(self._du_joueur('finies.json'), [])
+            self.revisions = lire(self._du_joueur('revisions.json'), {})
             self.ecrits = lire(self._du_joueur('conseils.json'), {}, ecarter=False)      # écrit à la main : on n'y touche pas
             self.reste = lire(self._du_joueur('file.json'), [])
             dossier = self._du_joueur('parties')
@@ -121,7 +134,7 @@ class Coach:
             h['compte'] = h['classee'] and not h['exclu']
             if h['id'] in self.parties:
                 self.parties[h['id']]['compte'] = h['compte']
-        self._repertoire = (None, None)
+        self._repertoire, self._reponses = (None, None), {}
         self.oublier_bilans()
 
     def choisir(self, pseudo, exclus=()):
@@ -233,7 +246,7 @@ class Coach:
             if nouvelles or corrigees:
                 self.historique = sorted(self.historique + nouvelles, key=lambda h: h['fin'])
                 self._trier()
-                ecrire(self._du_joueur('historique.json'), [{c: v for c, v in h.items() if c not in ('exclu', 'compte')} for h in self.historique])
+                ecrire(self._du_joueur('historique.json'), self._sans_calculs())
             return len(nouvelles)
 
     def _ligne(self, g):
@@ -339,7 +352,7 @@ class Coach:
 
     def avancement(self):
         with self.verrou:
-            return dict(self.tache, file=list(self.file))
+            return dict(self.tache, file=list(self.file), occupe=self.occupe)      # occupe : après un arrêt, le travail met un instant à finir
 
     def _travailler(self):
         """Analyse les parties de la file, l'une après l'autre. Quand il y en a plusieurs, tu n'es sans doute pas devant la page :
@@ -430,26 +443,150 @@ class Coach:
             self.parties[i] = f
             self._bilans.pop(f['disc'], None)
 
-    def essayer(self, i, k, coups, evaluer=False):
-        """La position après les k premiers coups de cette partie, puis ceux que tu essaies (voir variante.py)."""
+    def essayer(self, i, k, coups, evaluer=False, riposte=None):
+        """La position après les k premiers coups de cette partie, puis ceux que tu essaies, et ce que l'ordinateur y répondrait (voir variante.py)."""
         with self.verrou:
             partie = self.parties.get(str(i))
             if not partie:
                 raise Refus('Cette partie est introuvable.')
             try:
-                return self.variante.montrer(partie, k, coups, evaluer)
+                return self.variante.montrer(partie, k, coups, evaluer, riposte)
             except ValueError as e:
                 raise Refus(str(e))
 
-    def retenir(self, i, k):
-        """Dans « Mes erreurs », tu as trouvé un bon coup là où tu t'étais trompé : le demi-coup k de cette partie."""
+    def retenir(self, i, k, punie=False):
+        """Tu as trouvé un bon coup là où tu t'étais trompé : le demi-coup k de cette partie. « punie » : à la place de ton adversaire, celui qui punissait ta faute."""
         with self.verrou:
-            partie, cle = self.parties.get(str(i)), '%s-%s' % (i, k)
+            partie, cle = self.parties.get(str(i)), '%s-%s%s' % (i, k, '!' if punie else '')
             if not partie or type(k) is not int or not 0 <= k < len(partie['m']):
                 raise Refus('Ce coup est introuvable.')
             if cle not in self.trouves:
                 self.trouves.append(cle)
                 ecrire(self._du_joueur('trouves.json'), self.trouves)
+            return cle
+
+    # ------------------------------------------------------------ « M'entraîner » (voir entrainement.py)
+    def dose(self, cadence, encore=False):
+        """Tes positions du jour dans cette cadence, et ce que tu y as déjà répondu."""
+        if cadence not in stats.CADENCES:
+            raise Refus('Cette cadence est inconnue.')
+        with self.verrou:
+            toutes = entrainement.positions([p for p in self.parties.values() if p['compte']], cadence)
+            d = entrainement.dose(self.revisions, toutes, cadence, aujourdhui(), set(self.trouves), bool(encore))
+            ecrire(self._du_joueur('revisions.json'), self.revisions)
+            return d
+
+    def reviser(self, i, k, juste):
+        """Ta réponse à une position du jour. Trouvée, elle l'est aussi parmi toutes tes erreurs."""
+        with self.verrou:
+            if juste:
+                cle = self.retenir(i, k)
+            elif str(i) in self.parties and type(k) is int and 0 <= k < len(self.parties[str(i)]['m']):
+                cle = '%s-%d' % (i, k)
+            else:
+                raise Refus('Ce coup est introuvable.')
+            acquise = entrainement.noter(self.revisions, cle, juste, aujourdhui())
+            ecrire(self._du_joueur('revisions.json'), self.revisions)
+            return {'acquise': acquise}
+
+    def finir(self, i):
+        """Tu as gagné contre l'ordinateur une partie qui t'avait échappé."""
+        with self.verrou:
+            if str(i) not in self.parties:
+                raise Refus('Cette partie est introuvable.')
+            if i not in self.finies:
+                self.finies.append(i)
+                ecrire(self._du_joueur('finies.json'), self.finies)
+
+    def repeter(self, couleur, coups, evaluer=False, riposte=None):
+        """« Mon ouverture » : la position après ces coups, depuis le début. « riposte » : l'ordinateur y répond ce que tes adversaires y jouent le plus souvent,
+        ou un coup de ton niveau quand il n'en sait rien. « vues » : combien de fois tu as rencontré cette réponse, et cette position."""
+        with self.verrou:
+            if couleur not in ('w', 'b') or not isinstance(coups, list):
+                raise Refus('Cette position est introuvable.')
+            elo = self.historique[-1]['elo'] if self.historique else 0
+            partie = self._ouvertures.setdefault(couleur, {'m': [], 'moi': {'c': couleur, 'elo': elo}, 'lui': {'elo': elo}})      # une partie sans aucun coup : tout s'y essaie
+            try:
+                r, vues = self.variante.montrer(partie, 0, coups, evaluer and not riposte), None
+                if riposte:
+                    connues, deja = self._rencontrees(couleur, coups)
+                    r = self.variante.montrer(partie, 0, coups, evaluer, riposte, connues)
+                    vues = [connues[r['riposte']], sum(connues.values())] if deja and r['riposte'] in connues else None
+                return dict(r, vues=vues)
+            except ValueError as e:
+                raise Refus(str(e))
+
+    def _rencontrees(self, couleur, coups):
+        """Ce que tes adversaires ont joué dans cette position, {coup en UCI: nombre de fois}, et si tu l'as vraiment eue : à défaut, c'est dans une position voisine."""
+        cle = couleur, tuple(coups), len(self.historique), len(self.parties)      # la page redemande jusqu'à la réponse de Stockfish : relire tes parties une fois suffit
+        if cle not in self._reponses:
+            positions, sans = [self.variante.positions[tuple(coups[:n])] for n in range(len(coups) + 1)], []
+            for p, uci in zip(positions, coups):
+                sans.append(p.san(p.lire_uci(uci)))
+            p, permis = positions[-1], self.variante.permis[tuple(coups)]
+
+            def en_uci(joues):
+                trouvees = collections.Counter()
+                for coup, n in joues.items():
+                    with contextlib.suppress(ValueError):      # impossible dans cette position
+                        trouvees[coup if coup in permis else p.uci(p.lire_san(coup))] += n
+                return trouvees
+            deja = en_uci(repertoire.reponses(self.historique, self.parties, couleur, sans, coups))
+            self._reponses[cle] = deja or en_uci(repertoire.voisines(self.historique, couleur, sans)), bool(deja)
+        return self._reponses[cle]
+
+    def theorie(self):
+        """Les débuts que chess.com dit théoriques dans tes parties analysées, en coups UCI. Le livre du coach ne les contient pas tous."""
+        if self._theorie[0] != len(self.parties):
+            debuts = ([x['u'] for x in itertools.takewhile(lambda x: x['c'] == 'theorique', p['m'])] for p in self.parties.values())
+            self._theorie = len(self.parties), {tuple(debut[:n]) for debut in debuts for n in range(1, len(debut) + 1)}
+        return self._theorie[1]
+
+    # ------------------------------------------------------------ la sauvegarde (voir sauvegarde.py)
+    def sauvegarder(self):
+        """Tout ce que le coach sait de toi, dans un seul fichier."""
+        with self.verrou:
+            if not self.historique:
+                raise Refus('Il n’y a encore rien à sauvegarder.')
+            return sauvegarde.ecrire(self.pseudo, {
+                'historique': self._sans_calculs(), 'parties': self.parties, 'trouves': self.trouves, 'finies': self.finies, 'revisions': self.revisions, 'conseils': self.ecrits,
+                'reglages': {c: v for c, v in self.reglages.items() if c in PARTAGES}}, self.guet.complet)
+
+    def restaurer(self, contenu):
+        """Ajoute ici ce que contient une sauvegarde, sans rien effacer. Rend ce qu'elle a apporté."""
+        try:
+            s = sauvegarde.lire(contenu)
+        except sauvegarde.Illisible as e:
+            raise Refus(str(e))
+        with self.reseau, self.verrou:
+            if self.occupe or self.lecture and not self.lecture.get('erreur'):
+                raise Refus('Attends la fin du travail en cours avant d’ouvrir une sauvegarde.')
+            if not self.pseudo or s['pseudo'].lower() != self.pseudo.lower():
+                self._charger(s['pseudo'])
+            avant = len(self.historique), len(self.parties)
+            self.historique = sauvegarde.historiques(self._sans_calculs(), s['historique'])
+            for i, p in s['parties'].items():
+                gardee = sauvegarde.analyse(self.parties.get(i), p)
+                if gardee is not self.parties.get(i):
+                    self.parties[i] = gardee
+                    ecrire(self._du_joueur('parties', i + '.json'), gardee)
+            self.trouves, self.finies = sauvegarde.reunir(self.trouves, s['trouves']), sauvegarde.reunir(self.finies, s['finies'])
+            self.revisions = sauvegarde.revisions(self.revisions, s['revisions'])
+            if s['conseils'].get('date', 0) > self.ecrits.get('date', -1):
+                self.ecrits = s['conseils']
+            complet = max(self.guet.complet, s['complet']) if avant[0] else s['complet']      # jusqu'à cette heure, l'un des deux avait toutes tes parties
+            for nom, donnees in (('historique', self.historique), ('trouves', self.trouves), ('finies', self.finies), ('revisions', self.revisions), ('conseils', self.ecrits),
+                                 ('guet', {'complet': complet})):
+                ecrire(self._du_joueur(nom + '.json'), donnees)
+            self.reglages = {**{c: v for c, v in s['reglages'].items() if c in PARTAGES}, **self.reglages, 'pseudo': self.pseudo}
+            self.reglages['exclus'] = sauvegarde.reunir(self.reglages.get('exclus', []), s['reglages'].get('exclus', []))
+            ecrire(self._chemin('reglages.json'), self.reglages)
+            self._charger(self.pseudo)
+            return {'parties': len(self.historique) - avant[0], 'analyses': len(self.parties) - avant[1]}
+
+    def _sans_calculs(self):
+        """L'historique tel qu'il s'enregistre : sans ce qui dépend de tes réglages."""
+        return [{c: v for c, v in h.items() if c not in ('exclu', 'compte')} for h in self.historique]
 
     # ------------------------------------------------------------ ce que la page affiche
     def oublier_bilans(self):
@@ -462,6 +599,12 @@ class Coach:
             ecrire(self._chemin('reglages.json'), self.reglages)
             self.oublier_bilans()
 
+    def regler(self, auto):
+        """Une nouvelle partie s'analyse-t-elle toute seule, quand tu regardes le coach ?"""
+        with self.verrou:
+            self.reglages['auto'] = bool(auto)
+            ecrire(self._chemin('reglages.json'), self.reglages)
+
     def etat(self):
         """Tout ce dont la page a besoin, sauf le détail des parties."""
         with self.verrou:
@@ -469,7 +612,7 @@ class Coach:
             if not self.pseudo or not self.historique:
                 return e
             etapes, analysees = stats.paliers(self.historique), [p for p in self.parties.values() if p['compte']]
-            e.update(maj=self.guet.vu, courbe=stats.courbes(self.historique), paliers=etapes, disc={}, conseils={},
+            e.update(maj=self.guet.vu, courbe=stats.courbes(self.historique), paliers=etapes, disc={}, conseils={}, finir={}, auto=self.reglages.get('auto', True),
                      reste=0 if self.occupe else len(self._interrompues()), duree=self.reglages.get('duree', DUREE), date=self.ecrits.get('date'), trouves=self.trouves)
             for c in stats.CADENCES:
                 niveau = stats.niveau(self.historique, c, etapes)
@@ -483,8 +626,9 @@ class Coach:
                     e['disc'][c] = dict(bilan or {'n': 0}, score=score, a_analyser=len(a_analyser), a_refaire=sum(i in self.parties for i in a_analyser), **niveau)
                     e['disc'][c].update(toutes=toutes, fenetre=stats.FENETRE[c], analysables=len(analysables), analysees=sum(self._a_jour(h['id']) for h in analysables))
                     e['disc'][c]['controle'] = chesscom.cadence(niveau['controle'])
-                    ecrits = self.ecrits.get('disc', {}).get(c)
-                    e['conseils'][c] = dict(ecrits, main=True) if ecrits else conseils.conseils(bilan, score, c) if bilan else None
+                    ecrits, depuis = self.ecrits.get('disc', {}).get(c), sum(h['fin'] > self.ecrits.get('date', 0) for h in self.historique if h['compte'] and h['cadence'] == c)
+                    e['conseils'][c] = dict(ecrits, main=True) if ecrits and (depuis < PERIME or not bilan) else conseils.conseils(bilan, score, c) if bilan else None
+                    e['finir'][c] = [dict(x, faite=x['g'] in self.finies) for x in entrainement.a_finir([p for p in analysees if p['disc'] == c])]
             if e['disc'] and not any(d['actif'] for d in e['disc'].values()):
                 for d in e['disc'].values():
                     d['actif'] = True
@@ -498,7 +642,7 @@ class Coach:
         """Le répertoire, recalculé seulement quand une partie s'ajoute."""
         cle = (len(self.historique), len(self.parties))
         if self._repertoire[0] != cle:
-            self._repertoire = (cle, repertoire(self.historique, list(self.parties.values()), self.livre))
+            self._repertoire = (cle, repertoire.repertoire(self.historique, list(self.parties.values()), self.livre))
         return self._repertoire[1]
 
     def _resume(self, h):

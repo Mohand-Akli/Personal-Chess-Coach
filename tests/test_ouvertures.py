@@ -2,6 +2,7 @@
 import unittest
 
 from src.echecs import Position
+from src.explications import fr
 from src.repertoire import repertoire
 
 from .outils import LIVRE, fiche, ligne
@@ -57,6 +58,28 @@ class LeRepertoire(unittest.TestCase):
                 coup = p.lire_uci(uci)
                 self.assertIn(coup, p.legaux())
                 p = p.jouer(coup)
+
+    def test_une_habitude_n_est_reprochee_a_un_joueur_confirme_que_si_elle_lui_coute(self):
+        """La Najdorf avance un pion du bord au 5e coup : une bonne ouverture, mais un débutant ferait mieux de sortir ses pièces."""
+        def jouee(coups):
+            p, m = Position(), []
+            for san in coups.split():
+                coup = p.lire_san(san)
+                m.append({'u': p.uci(coup), 's': fr(san), 'p': 0, 'v': 50.0, 'c': 'bon', 'x': ''})
+                p = p.jouer(coup)
+            return m
+
+        def habitudes(elo, avec, sans=''):
+            historique = [ligne(2 * i + 1, elo) for i in range(len(avec + sans))]
+            parties = [dict(id=h['id'], fin=h['fin'], r=r, moi={'c': 'b', 'elo': elo}, m=m) for h, r, m in zip(historique, avec + sans, [najdorf] * len(avec) + [autre] * len(sans))]
+            return [titre for titre, _ in repertoire(historique, parties, LIVRE)['noirs']['err']]
+        najdorf = jouee('e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be2 e5 Nb3 Be7 O-O O-O Be3 Be6 Nd5 Nbd7 Qd3 Bxd5 exd5 Rc8')
+        autre = jouee('e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Be7 Re1 O-O c3 d6 d4 Bd7 Nbd2 Re8 Nf1 Bf8 Ng3 g6 Bg5 Bg7 d5 Ne7')
+        pion = ['Un pion du bord avance trop tôt']
+        self.assertEqual(habitudes(600, 'VD' * 6), pion)
+        self.assertEqual(habitudes(1800, 'VD' * 6), [])
+        self.assertEqual(habitudes(1800, 'VD' * 6, 'VD' * 4), [])
+        self.assertEqual(habitudes(1800, 'VDDD' * 3, 'VVVD' * 2), pion)      # il gagne moins souvent quand il le fait
 
 
 if __name__ == '__main__':

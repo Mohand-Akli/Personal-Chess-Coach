@@ -6,6 +6,7 @@ export const S = {
   cadence: 'rapide',              // la cadence affichée
   partie: null,                   // la partie ouverte (/api/partie/…)
   tache: {file: [], faites: 0},   // les analyses en cours (/api/tache)
+  discrete: false,                // l'analyse en cours a été lancée par la page, pas par toi : elle ne bloque rien et ne se remarque que dans la liste
 };
 
 export const $ = (selecteur, racine = document) => racine.querySelector(selecteur);
@@ -14,16 +15,18 @@ export const $$ = (selecteur, racine = document) => [...racine.querySelectorAll(
 /* ---- texte ---- */
 export const propre = texte => String(texte ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 
-// La typographie française : espaces insécables devant « : ; ? ! » % », vraies apostrophes, et « aura-t-il » d'un seul tenant.
+// La typographie française : espaces insécables devant « : ; ? ! » % », vraies apostrophes, « aura-t-il » et « ouvre-le » d'un seul tenant.
 const typographie = texte => texte
   .replace(/ (?=[:;?!»%](?!\w))/g, '\u00a0').replace(/« /g, '«\u00a0')
-  .replace(/…(?=[a-zA-Z])/g, '…\u2060').replace(/([a-zà-ÿ])'(?=[a-zà-ÿ])/gi, '$1’').replace(/-t-(?=il|elle|on\b)/g, '\u2011t\u2011');
+  .replace(/…(?=[a-zA-Z])/g, '…\u2060').replace(/([a-zà-ÿ])'(?=[a-zà-ÿ])/gi, '$1’').replace(/-t-(?=il|elle|on\b)/g, '\u2011t\u2011')
+  .replace(/([a-zà-ÿ])-(?=(?:le|la|les|lui|leur|moi|toi)[ \u00a0.,<])/g, '$1\u2011');
 
 export const poser = (noeud, html) => { noeud.innerHTML = typographie(html); };
 
 export const nombre = (x, decimales = 0) =>
   x == null ? '–' : x.toLocaleString('fr-FR', {minimumFractionDigits: decimales, maximumFractionDigits: decimales});
 export const pluriel = (n, mot, plusieurs = mot + 's') => `${n} ${n > 1 ? plusieurs : mot}`;
+export const numero = k => Math.floor(k / 2) + 1 + (k % 2 ? '...' : '.');      // le numéro du coup, d'après combien ont été joués avant lui : « 12. » ou « 12... »
 export const pendule = s => s == null ? '' : s < 20 ? nombre(s, 1) : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 const ecrire = (t, options) => new Date(t * 1000).toLocaleString('fr-FR', options);
@@ -77,6 +80,7 @@ export const ETIQUETTES = {
 };
 export const COMPTEES = Object.keys(ETIQUETTES).filter(e => !['force', 'mat'].includes(e));      // comme sur chess.com, un coup forcé n'entre pas dans les tableaux
 export const FAUTES = ['imprecision', 'erreur', 'manque', 'gaffe'];
+export const REUSSIS = ['brillant', 'excellent', 'delicat', 'theorique', 'meilleur', 'tres_bien', 'bon', 'force'];
 
 export function badge(etiquette) {
   const e = ETIQUETTES[etiquette];
@@ -99,10 +103,32 @@ export const relire = async () => { S.etat = await api('/api/etat'); };
 /* ---- les coups que tu essaies : ce qui est permis dans une position d'une partie analysée, et ce que Stockfish en pense ---- */
 let reveille = false;      // un Stockfish est prêt pour tes essais
 
-export const interroger = demande => {
+export const interroger = (demande, adresse = '/api/variante') => {
   reveille = reveille || demande.evaluer;
-  return api('/api/variante', demande);
+  return api(adresse, demande);
 };
+export const pause = ms => new Promise(suite => setTimeout(suite, ms));
+
+// Redemande jusqu'à ce que la réponse suffise : Stockfish cherche pendant ce temps. Rend null si la page est passée à autre chose (« vivant » dit non).
+export async function patienter(demande, vivant, suffit, adresse) {
+  while (true) {
+    const r = await interroger(demande, adresse);
+    if (!vivant()) return null;
+    if (r.panne) throw Error(r.panne);
+    if (suffit(r)) return r;
+    await pause(80);
+    if (!vivant()) return null;
+  }
+}
+
+// « Montre-moi la suite » : après ces coups, ceux que Stockfish prévoit (cinq au plus). Rend tous les coups (UCI) et leurs noms, ou null si la page est passée à autre chose.
+export const RYTHME = 1000;      // en millisecondes, d'un coup au suivant
+export async function prevoir(position, coups, combien, vivant) {
+  const r = await patienter({...position, coups, evaluer: true}, vivant, r => r.fini || r.fin || r.m[r.m.length - 1].c);
+  if (!r) return null;
+  const tous = [...coups, ...r.suite.slice(0, combien)], {m} = await interroger({...position, coups: tous, evaluer: false});
+  return vivant() ? {coups: tous, noms: m.map(x => x.s)} : null;
+}
 export function liberer() {      // tu n'essaies plus rien : il peut s'arrêter
   if (reveille) api('/api/variante', {}).catch(() => {});
   reveille = false;
@@ -119,6 +145,17 @@ export function cap(date = Infinity) {
 }
 
 /* ---- morceaux de page communs ---- */
+export const calme = matchMedia('(prefers-reduced-motion: reduce)');
+
+// Sur un téléphone, ce que le coach répond à ton coup peut tomber sous l'écran : la page glisse juste assez pour le montrer, sans jamais cacher l'échiquier.
+export function devoiler(texte) {
+  const echiquier = $('#diagramme'), {top, bottom} = echiquier.getBoundingClientRect(), libre = getComputedStyle(echiquier).position === 'sticky' ? Infinity : top - $('nav').offsetHeight - 8;
+  const glisse = Math.min(texte.getBoundingClientRect().bottom + 12 - innerHeight, libre);      // à côté du texte, l'échiquier reste en place quand la page glisse
+  if (bottom <= innerHeight && glisse > 0) scrollBy({top: glisse, behavior: calme.matches ? 'auto' : 'smooth'});      // s'il n'est pas à l'écran, tu fais autre chose
+}
+
+export const analyseEnCours = () => S.tache.file.length > 0 && !S.discrete;      // des analyses que tu as demandées
+
 export const barres = (lignes, unite = '', decimales = 0, maximum = Math.max(...lignes.map(l => l[1]), .001)) =>
   `<div class="bars">${lignes.map(([nom, valeur, forte]) => `
     <div class="br${forte ? ' hot' : ''}"><b>${nom}</b><span class="num">${nombre(valeur, decimales)}${valeur == null ? '' : unite}</span>
@@ -148,7 +185,7 @@ export function temps(parties) {
 }
 
 // Une longue analyse n'est pas allée au bout : le coach a été fermé, ou une panne l'a arrêtée.
-export const reprise = () => !S.etat.reste || S.tache.file.length ? '' : `<div class="boite"><h2>Une analyse s’est arrêtée en route</h2>
+export const reprise = () => !S.etat.reste || analyseEnCours() ? '' : `<div class="boite"><h2>Une analyse s’est arrêtée en route</h2>
   <p>Il reste ${pluriel(S.etat.reste, 'partie')}, environ ${temps(S.etat.reste)}.</p><div><button type="button" class="b1" id="reprendre">Reprendre</button></div></div>`;
 
 export const combien = () => '<button type="button" class="b2" data-vue="analyses">Choisir combien de parties</button>';
@@ -157,5 +194,5 @@ export const combien = () => '<button type="button" class="b2" data-vue="analyse
 export const choixPortee = d => d.analysees <= d.fenetre ? '' : `<div class="seg" role="group" aria-label="Parties prises en compte">
   <button type="button" data-portee="toutes" aria-pressed="${d.toutes}">Toutes tes parties analysées</button><button type="button" data-portee="recentes" aria-pressed="${!d.toutes}">Les ${d.fenetre} dernières</button></div>`;
 
-export const boutonAnalyses = (cadence, lesquelles) => S.tache.file.length ? '<button type="button" class="b1" disabled>Analyses en cours…</button>'
+export const boutonAnalyses = (cadence, lesquelles) => analyseEnCours() ? '<button type="button" class="b1" disabled>Analyses en cours…</button>'
   : `<button type="button" class="b1" data-lot="${cadence}">Analyser ${lesquelles}</button>`;

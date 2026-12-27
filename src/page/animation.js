@@ -1,11 +1,10 @@
 // L'animation « Arcade » de chess.com, refaite d'après ce qu'on en voit : une traînée de lumière, un éclat sur les prises, une bulle pour les beaux coups.
 // Chaque effet connaît dès le départ son délai et sa durée : un nouveau coup arrête tout net, et rien ne continue de tourner.
-import {$, ETIQUETTES} from './commun.js';
+import {$, ETIQUETTES, calme} from './commun.js';
 import {cellule, indice, place, rejouer} from './echiquier.js';
 import {dessin} from './pieces.js';
 
 const TRAJET = 240, RETARD = 130, FIN = TRAJET + RETARD;      // en millisecondes : la pièce arrive, et la queue de sa traînée la rejoint
-const calme = matchMedia('(prefers-reduced-motion: reduce)');
 let effets = [];
 
 // Ajoute un effet sur une case.

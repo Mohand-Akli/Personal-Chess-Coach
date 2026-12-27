@@ -1,5 +1,5 @@
 // Le chef d'orchestre : l'en-tête, la navigation, les clics et les nouvelles parties. Chaque vue a son propre fichier.
-import {$, CADENCES, NOMS, S, api, cap, heure, icone, pluriel, poser, quand, relire} from './commun.js';
+import {$, $$, CADENCES, NOMS, S, analyseEnCours, api, cap, heure, icone, pause, pluriel, poser, quand, relire} from './commun.js';
 import {dessin} from './pieces.js';
 import * as accueil from './accueil.js';
 import * as analyses from './analyses.js';
@@ -15,7 +15,7 @@ document.head.append(Object.assign(document.createElement('link'), {
   rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Open+Sans:wght@400;600;700&display=swap'}));
 
 const VUES = {analyses, parties, partie, bilan, erreurs, palier, ouverture, reglages: {dessiner: accueil.reglages}};
-const ONGLETS = [['parties', 'Mes parties'], ['bilan', 'Mon bilan'], ['erreurs', 'Mes erreurs'], ['palier', 'Prochain palier'], ['ouverture', 'Mon ouverture']];
+const ONGLETS = [['parties', 'Mes parties'], ['bilan', 'Mon bilan'], ['erreurs', 'M’entraîner'], ['palier', 'Prochain palier'], ['ouverture', 'Mon ouverture']];
 const pret = () => S.etat?.disc && Object.keys(S.etat.disc).length > 0;
 
 /* ---- l'en-tête ---- */
@@ -144,9 +144,10 @@ async function arrivees() {
     Object.assign(parties.liste, {cadence: null, resultat: 'tout'});
     aller('parties', {haut: false});
     scrollTo(0, 0);
-  } else if (['partie', 'reglages'].includes(S.vue)) entete();
+  } else if (['partie', 'reglages', 'erreurs', 'ouverture'].includes(S.vue)) entete();      // tu lis, ou tu joues : rien ne bouge
   else dessiner();
   info(nouveautes(n, disc));
+  analyserToutSeul();
   return n;
 }
 
@@ -189,15 +190,22 @@ function nouveautes(n, avant) {
 /* ---- les analyses ---- */
 let attendue = null;      // la partie que tu viens de demander : elle s'ouvre toute seule une fois prête
 let arretees = false;     // tu as cliqué sur « Arrêter »
+const tentees = new Set();      // les parties que la page a déjà essayé d'analyser toute seule
+let retenue = false;            // rien ne doit démarrer pendant un changement de joueur
 
 function suivre() {
   parties.suivre({
-    avancee: () => { info(); if (S.vue === 'analyses') analyses.avancee(); },
+    avancee: () => { if (!S.discrete) info(); if (S.vue === 'analyses') analyses.avancee(); },
     changement: () => { if (['parties', 'analyses'].includes(S.vue) || !S.etat.disc[S.cadence].n) dessiner(); else entete(); },
     fin: async erreur => {
-      const id = attendue;
+      const id = attendue, seule = S.discrete;
       attendue = null;
+      S.discrete = false;
       if (erreur) await relire();
+      if (seule) {
+        if (['parties', 'analyses', 'bilan', 'palier'].includes(S.vue) || S.vue === 'erreurs' && !$('#exercice')) dessiner();      // ailleurs, tu lis ou tu joues
+        return erreur ? undefined : analyserToutSeul();      // chess.com ne répond peut-être plus : les suivantes attendront
+      }
       if (id && S.vue === 'parties' && S.etat.liste.find(p => p.id === id).t != null) {      // même arrêtée en route, une ancienne analyse s'ouvre
         await partie.ouvrir(id);
         aller('partie', {tout: true});
@@ -205,6 +213,7 @@ function suivre() {
       }
       if (erreur) { dessiner(); return info(erreur); }
       if (['parties', 'analyses', 'bilan', 'erreurs', 'palier'].includes(S.vue)) dessiner();
+      if (!arretees) analyserToutSeul();
       if (arretees) return info('Analyses arrêtées. Les parties déjà prêtes sont gardées.');
       const ratees = S.tache.sautees ? ` ${pluriel(S.tache.sautees, 'partie illisible a été sautée', 'parties illisibles ont été sautées')}.` : '';
       info(S.tache.faites > 1 ? `Tes analyses sont prêtes.${ratees}` : S.tache.faites ? 'Ton analyse est prête dans « Mes parties ».' : '');
@@ -212,15 +221,46 @@ function suivre() {
   }).catch(e => { S.tache = {file: [], faites: 0}; dessiner(); info(e.message); });
 }
 
-async function demander(demande) {
+// Une nouvelle partie s'analyse dès que tu regardes le coach, sans que tu cliques. Une à la fois : si tu pars, il y a peu à refaire.
+const tactile = matchMedia('(pointer: coarse)').matches, present = () => !document.hidden && (tactile || document.hasFocus());      // un téléphone ne montre qu'une chose à la fois
+function analyserToutSeul() {
+  if (!S.etat?.auto || !pret() || S.tache.file.length || S.discrete || retenue || !present()) return;
+  const p = S.etat.liste.find(p => p.neuf && p.t == null && !p.hors && !tentees.has(p.id));
+  if (p) demander({id: p.id}, true);
+}
+async function laisserTomber() {
+  if (!S.discrete || !S.tache.file.length) return;
+  tentees.delete(S.tache.file[0]);
+  S.tache = await api('/api/arreter', {});
+}
+// Pour ce que le coach refuse pendant une analyse : celle que la page a lancée s'arrête, et repart après.
+async function sansAnalyse(action) {
+  retenue = true;
   try {
-    const seule = demande.id && !S.tache.file.length;
+    await laisserTomber();
+    while (S.discrete || !S.tache.file.length && (await api('/api/tache')).occupe) await pause(50);
+    await action();
+  } catch (e) {
+    info(e.message);
+  }
+  retenue = false;
+  analyserToutSeul();
+}
+
+async function demander(demande, toutSeul = false) {
+  try {
+    if (toutSeul) tentees.add(demande.id);
+    else if (S.discrete && S.tache.file[0] !== demande.id) await laisserTomber();      // ce que tu demandes passe avant
+    S.discrete = toutSeul;
+    const seule = demande.id && !toutSeul && S.tache.file.every(id => id === demande.id);
     S.tache = await api('/api/analyser', demande);
     arretees = false;
     attendue = seule ? demande.id : null;
+    if (toutSeul) return suivre();
     if (demande.id) info(); else dessiner();
     suivre();
   } catch (e) {
+    S.discrete = false;
     info(e.message);
   }
 }
@@ -238,6 +278,14 @@ async function clic(e) {
   if (b.id === 'autre') { S.etat.pseudo = null; return dessiner(); }
   if (b.id === 'reprendre') return demander({reprendre: true});
   if (b.id === 'retour') return revenirALaListe();
+  if (b.id === 'sauvegarder') return accueil.sauvegarder(b);
+  if (b.id === 'ouvrir') return $('#fichier').click();
+  if (q.auto) {
+    await api('/api/regler', {auto: q.auto === 'true'});
+    await relire();
+    $$('[data-auto]').forEach(x => x.setAttribute('aria-pressed', x === b));
+    return S.etat.auto ? analyserToutSeul() : laisserTomber();
+  }
   if (q.lot !== undefined) return demander(q.lot ? {cadence: q.lot} : {});
   if (q.cadence) return changerDeCadence(q.cadence);
   if (q.portee) {
@@ -252,7 +300,7 @@ async function clic(e) {
     return $(`#onglets [data-vue=${q.vue}]`)?.focus({preventScroll: true});
   }
   if (q.partie) {
-    const p = S.etat.liste.find(p => p.id === q.partie), refaire = p.vieille && S.vue === 'parties' && !S.tache.file.length;
+    const p = S.etat.liste.find(p => p.id === q.partie), refaire = p.vieille && S.vue === 'parties' && !analyseEnCours();
     if (p.t == null || refaire) return demander({id: q.partie});
     try {
       await partie.ouvrir(q.partie, q.au === undefined ? null : +q.au);
@@ -291,20 +339,38 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   if (e.target.id === 'contre') return chercherContre(e.target);
   const avant = S.etat.pseudo;
-  if (!await accueil.envoyer(e.target)) return;
-  if (avant !== S.etat.pseudo) {      // ce que l'on attendait concernait l'autre joueur
+  await sansAnalyse(async () => { if (await accueil.envoyer(e.target)) await accueillir(avant, 'Réglages enregistrés.'); });
+});
+
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'fichier' || !e.target.files.length) return;
+  const avant = S.etat.pseudo;
+  await sansAnalyse(async () => {
+    const dit = await accueil.restaurer(e.target.files[0]);
+    e.target.value = '';      // le même fichier peut être rouvert
+    if (dit) await accueillir(avant, dit);
+  });
+});
+
+// Les réglages ont changé, ou une sauvegarde vient d'être ouverte. « avant » : le joueur que suivait le coach.
+async function accueillir(avant, message) {
+  const autre = avant !== S.etat.pseudo;
+  if (autre) {      // ce que l'on attendait concernait l'autre joueur
     clearTimeout(rappel);
     parClic = false;
     tourner(false);
     $('#contre').hidden = true;
   }
   if (!pret()) return attendreLecture();
-  if (avant !== S.etat.pseudo) Object.assign(parties.liste, {cadence: null, resultat: 'tout'});
+  if (autre) Object.assign(parties.liste, {cadence: null, resultat: 'tout'});
   aller('parties');
   scrollTo(0, 0);      // le message est en haut de la page
-  info('Réglages enregistrés.');
-  if (avant !== S.etat.pseudo) chercher('retour');
-});
+  info(message);
+  if (!autre) return;
+  const {length} = S.etat.liste;
+  await chercher('retour');
+  if (S.etat.liste.length === length) info(message);      // rien de plus important à dire
+}
 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') return VUES[S.vue]?.echapper?.();
@@ -316,7 +382,7 @@ document.addEventListener('keydown', e => {
 });
 for (const geste of ['wheel', 'touchmove', 'input']) addEventListener(geste, () => { touchee = true; }, {passive: true});
 document.addEventListener('input', e => { if (e.target.id === 'nombre') analyses.saisir(e.target); });
-addEventListener('pointerdown', e => { if (e.target.closest('#echiquier')) touchee = true; });
+addEventListener('pointerdown', e => { if (e.target.closest('.bd')) touchee = true; });
 
 let retard;
 addEventListener('resize', () => {
@@ -330,7 +396,10 @@ addEventListener('popstate', () => lireAdresse());
 
 // Tu reviens sur la page après une partie : le coach va la chercher sans que tu cliques.
 let parti = document.hidden || !document.hasFocus() ? Date.now() : null;      // la page a pu s'ouvrir dans un autre onglet, ou derrière une autre fenêtre
-const partir = () => { parti ??= Date.now(); };
+const partir = () => {
+  parti ??= Date.now();
+  if (!present()) laisserTomber().catch(() => {});
+};
 function revenir() {
   if (parti === null || document.hidden) return;
   const absence = Date.now() - parti;
@@ -339,9 +408,10 @@ function revenir() {
   if (absence >= ABSENCE) chercher('retour');
   else if (manque) chercher('rappel');
 }
-document.addEventListener('visibilitychange', () => document.hidden ? partir() : revenir());
+const regarder = () => { revenir(); analyserToutSeul(); };
+document.addEventListener('visibilitychange', () => document.hidden ? partir() : regarder());
 addEventListener('blur', partir);
-addEventListener('focus', revenir);
+addEventListener('focus', regarder);
 
 /* ---- le démarrage ---- */
 async function attendreLecture() {
@@ -349,12 +419,13 @@ async function attendreLecture() {
     await relire();
     dessiner();
     if (pret() || !S.etat.lecture || S.etat.lecture.erreur) break;
-    await new Promise(suite => setTimeout(suite, 500));
+    await pause(500);
   }
   if (!pret()) return;
   S.cadence = cap().cadence || S.cadence;
   aller('parties', {haut: false});
   info('Tes parties sont là.');
+  analyserToutSeul();
 }
 
 (async () => {
@@ -371,6 +442,7 @@ async function attendreLecture() {
     await lireAdresse();
     if (S.tache.file.length) suivre();
     await chercher('retour');
+    analyserToutSeul();
   } catch (e) {
     info(e.message);
   }

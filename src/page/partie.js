@@ -1,5 +1,5 @@
 // Une partie analysée : l'échiquier, l'explication de chaque coup, le graphique et le tableau, comme sur chess.com.
-import {$, $$, COMPTEES, ETIQUETTES, FAUTES, RESULTATS, S, api, badge, icone, interroger, liberer, nombre, pendule, poser, propre, quand} from './commun.js';
+import {$, $$, COMPTEES, ETIQUETTES, FAUTES, RESULTATS, RYTHME, S, api, badge, calme, icone, interroger, liberer, nombre, numero, pause, pendule, poser, prevoir, propre, quand} from './commun.js';
 import {VERT, afficher, annoter, annuler, nommer, permettre, rejouer} from './echiquier.js';
 import {animer, saluer} from './animation.js';
 
@@ -13,10 +13,10 @@ let demi = 0;            // nombre de demi-coups joués sur l'échiquier
 let montre = 'coup';     // ce que montre l'échiquier : le coup joué, la réponse (« reponse ») ou le meilleur coup (« meilleur »)
 let essai = null;        // les coups que tu essaies : {k : le nombre de coups de la partie avant eux, coups (UCI), noms (en français), n : combien sont sur l'échiquier}
 let affichee = null;     // tous les coups qui mènent à la position dessinée : d'elle à la suivante, on sait quoi animer
+let deroulee = 0;        // change dès que tu fais autre chose : la suite que tu regardes cesse de se jouer
 let reduit = false;      // tableau replié, comme sur chess.com
 
 const mien = k => (k % 2 === 0) === (S.partie.moi.c === 'w');
-const numero = k => Math.floor(k / 2) + 1 + (k % 2 ? '...' : '.');
 
 export async function ouvrir(id, k) {
   S.partie = await api('/api/partie/' + id);
@@ -149,6 +149,7 @@ export function graphique() {
 
 /* ---- un coup ---- */
 function aller(n, glissee) {
+  deroulee++;
   demi = n;
   montre = 'coup';
   essai = null;
@@ -231,8 +232,9 @@ function explication(m, k) {
   if (moi && faute && m.q && !decisif) html += `<p class="mut">La question à te poser : ${QUESTIONS[m.q]}</p>`;
   if (!m.b && m.c !== 'force') html += `<p class="mc">${FLECHE}${moi ? 'Tu as joué le meilleur coup de l’ordinateur.' : 'C’était le meilleur coup de l’ordinateur.'}</p>`;
   if (m.b || faute && m.r) {
+    const mat = montre === 'meilleur' ? m.bs : faute && m.r ? m.rs : '#';      // rien à dérouler après un mat, ni quand aucune réponse ne punit ce coup
     html += `<div class="seg">${choix('coup', moi ? 'Ton coup' : 'Son coup')}${faute && m.r ? choix('reponse', `${moi ? 'Sa réponse' : 'Ta réponse'} : ${m.rs}`) : ''}${
-      m.b ? choix('meilleur', `${FLECHE}Meilleur coup : ${m.bs}`) : ''}</div>`;
+      m.b ? choix('meilleur', `${FLECHE}Meilleur coup : ${m.bs}`) : ''}${mat.endsWith('#') ? '' : '<button type="button" id="suite">Montre-moi la suite</button>'}</div>`;
   }
   if (montre !== 'coup') html += '<p class="sm mut">Tu peux jouer la suite sur l’échiquier.</p>';
   return html;
@@ -311,7 +313,25 @@ function essayer(uci, glissee) {
   if (!siens.length) return aller(k, glissee);
   if (essai?.k === k && siens.every((c, i) => c === essai.coups[i])) essai.n = siens.length;      // tu refais un coup défait : la suite est encore là
   else essai = {k, coups: siens, noms: [], n: siens.length};
+  deroulee++;
   montrerCoup(glissee);
+}
+
+// « Montre-moi la suite » : la punition de ce coup, ou le meilleur coup si c'est lui que tu regardes, puis ce que Stockfish prévoit. Ensuite, c'est un essai comme un autre.
+async function derouler() {
+  const m = S.partie.m[demi - 1], celle = ++deroulee, vivant = () => celle === deroulee && S.vue === 'partie';
+  const {k, coups} = montre === 'meilleur' ? {k: demi - 1, coups: [m.b]} : {k: demi, coups: [m.r]};
+  essai = {k, coups, noms: [], n: 1};
+  montrerCoup();
+  const [suite] = await Promise.all([prevoir({id: S.partie.id, k}, coups, 4, vivant).catch(() => null), pause(RYTHME)]);      // une panne se dit déjà dans l'essai
+  if (!suite || !vivant()) return;
+  Object.assign(essai, suite);
+  while (essai.n < essai.coups.length) {
+    essai.n++;
+    montrerCoup();
+    await pause(RYTHME);
+    if (!vivant()) return;
+  }
 }
 
 export function echapper() {
@@ -321,6 +341,7 @@ export function echapper() {
 // Tu quittes la partie : le Stockfish des essais peut s'arrêter.
 export function fermer() {
   demande++;
+  deroulee++;
   essai = null;
   liberer();
 }
@@ -328,6 +349,7 @@ export function fermer() {
 /* ---- déplacements ---- */
 export function avancer(ou) {
   const n = S.partie.m.length;
+  deroulee++;
   if (essai && ou !== 'faute') {      // dans l'essai d'abord, puis dans la partie
     const {k, coups} = essai, vers = {debut: 0, moins: essai.n - 1, plus: essai.n + 1, fin: coups.length}[ou];
     if (!essai.n && vers <= 0) return aller(ou === 'debut' ? 0 : Math.max(0, k - 1));
@@ -343,10 +365,12 @@ export function avancer(ou) {
 // Après un clic dans le tableau ou la liste des coups : revenir à l'échiquier et à l'explication s'ils ne sont plus à l'écran.
 function revenir() {
   const noeud = $(innerWidth < 960 ? '.pla' : '#explication'), haut = noeud.getBoundingClientRect().top;
-  if (haut < 50 || haut > innerHeight - 160) noeud.scrollIntoView({block: 'start', behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth'});
+  if (haut < 50 || haut > innerHeight - 160) noeud.scrollIntoView({block: 'start', behavior: calme.matches ? 'auto' : 'smooth'});
 }
 
 export function clic(bouton, q) {
+  if (bouton.id === 'suite') return derouler();
+  deroulee++;
   if (bouton.id === 'replier') {
     reduit = !reduit;
     $('#tableau').classList.toggle('red', reduit);
