@@ -168,7 +168,7 @@ export const patience = () => `Compte quelques minutes. ${matchMedia('(pointer: 
 export function proposerAnalyses(cadence, d) {
   if (!d.a_analyser || d.n >= 10 && !d.a_refaire) return '';
   const deja = d.a_refaire ? `Les étiquettes sont maintenant plus proches de celles de l’aperçu de chess.com. ${d.a_refaire > 1 ? `${d.a_refaire} parties ont été notées` : 'Une partie a été notée'} avant ce changement.`
-    : d.n ? `Stockfish n’a analysé que ${pluriel(d.n, 'partie')} ici : les chiffres seront plus sûrs avec une vingtaine.`
+    : d.n ? `Stockfish n’a analysé ${d.n > 1 ? `que ${d.n} parties` : 'qu’une partie'} ici : les chiffres seront plus sûrs avec une vingtaine.`
     : `Stockfish n’a encore analysé aucune de tes ${parties(cadence)}.`;
   return `<div class="boite"><h2>${d.a_refaire ? 'Des étiquettes plus justes' : d.n ? 'Encore peu de parties analysées' : 'Rien d’analysé pour l’instant'}</h2>
     <p>${deja} ${patience()}</p>

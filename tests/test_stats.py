@@ -80,7 +80,7 @@ class Conseils(unittest.TestCase):
         self.assertIsNone(stats.bilan([], 'rapide'))
 
     def test_textes_complets(self):
-        for nombre in (1, 2, 24):
+        for nombre in (3, 24):
             with self.subTest(nombre=nombre):
                 b, s = self.bilan(nombre)
                 c = conseils(b, s, 'rapide')

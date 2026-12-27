@@ -246,8 +246,14 @@ async function essayer() {
     await f.jusqua(() => f.tous('#explication [data-essai]').length === 5 && f.$('#explication [data-essai="5"]').ariaCurrent === 'true');
     if (f.dit('#explication [data-essai="1"]') !== m[k].rs) throw Error(`la page joue : « ${f.dit('#explication .mv')} »`);
   });
-  await etape('La dose du jour se fait jusqu’au bout', async () => {
+  await etape('Une première partie analysée ne retire rien au bilan', async () => {
     f.$('#retour').click();
+    f.$('[data-vue=bilan]').click();
+    await f.jusqua(() => f.dit('#vue').includes('n’a analysé qu’une partie') && /En \d+ parties, ton Elo/.test(f.dit('#vue')) && f.dit('#vue').includes('à partir de 3 parties analysées'));
+    if (/–\s%/.test(f.dit('#vue'))) throw Error('un chiffre inconnu est affiché');
+    f.$('[data-vue=parties]').click();
+  });
+  await etape('La dose du jour se fait jusqu’au bout', async () => {
     f.$('[data-partie="2"]').click();      // le mat du berger, subi avec les Noirs
     await f.jusqua(() => f.dit('h1').includes('Défaite'));
     f.$('[data-vue=erreurs]').click();
