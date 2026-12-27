@@ -391,7 +391,9 @@ async function essayer() {
     f.$('#sauvegarder').click();
     await f.jusqua(() => f.dit('#garde').startsWith('C’est fait'));
     f.fermer();
-    await vider();
+    veilleur.terminate();
+    await consulter();
+    await resultat(fichiers('readwrite').clear());      // un appareil vide. Effacer la base elle-même bloque parfois Safari : il attend que l'ancienne fenêtre la lâche
     f = new Fenetre();
     await f.jusqua(() => f.$('#ouvrir'));
     const envoi = new DataTransfer(), champ = f.$('#fichier');
@@ -410,9 +412,10 @@ async function essayer() {
 async function vider() {
   veilleur?.terminate();
   base?.close();
-  await Promise.all((await indexedDB.databases()).map(({name}) => new Promise(suite => {
+  const effacer = async () => Promise.all((await indexedDB.databases()).map(({name}) => new Promise(suite => {
     Object.assign(indexedDB.deleteDatabase(name), {onsuccess: suite, onerror: suite, onblocked: suite});
   })));
+  await Promise.race([effacer(), attendre(5000)]);      // Safari ne répond pas toujours
 }
 
 // Safari n'a pas de profil à part : la page n'y laisse rien.
