@@ -208,6 +208,14 @@ async function essayer() {
     f.inscrire('joueur');
     await f.jusqua(() => f.parties() === 7);
   });
+  await etape('Dès la première visite, le palier et le bilan parlent de tes parties', async () => {
+    f.$('[data-vue=palier]').click();
+    await f.jusqua(() => f.dit('#vue').includes('C’est ton cap du moment.') && /Dans tes \d+ dernières parties/.test(f.dit('#vue')));
+    f.$('[data-vue=bilan]').click();
+    await f.jusqua(() => /En \d+ parties, ton Elo/.test(f.dit('#vue')) && f.dit('#vue').includes('Rien d’analysé pour l’instant'));
+    f.$('[data-vue=parties]').click();
+    await f.jusqua(() => f.parties() === 7);
+  });
   await etape('Stockfish analyse une partie, et l’écran reste allumé', async () => {
     const {wakeLock} = f.cadre.contentWindow.navigator, ecran = [];
     if (wakeLock) wakeLock.request = async quoi => { ecran.push(quoi); return {release: async () => ecran.push('fini')}; };

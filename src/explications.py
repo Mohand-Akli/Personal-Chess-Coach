@@ -13,11 +13,28 @@ AU_PREMIER_REGARD = {'imprecision': 'une imprécision', 'erreur': 'une erreur', 
 # La question à se poser avant de jouer, selon le type de faute
 QUESTION = {'menace_ignoree': 1, 'capture_ratee': 2, 'mat_rate': 2, 'gain_rate': 2, 'pose_en_prise': 3, 'mauvais_echange': 3, 'defense_oubliee': 3,
             'mat_permis': 4, 'double_attaque': 4, 'tactique_subie': 4, 'roi_expose': 4, 'positionnel': 0}
-LECONS = {0: 'Quand tu hésites, compare deux coups avant de choisir.',
-          1: 'Avant de jouer, demande-toi ce que son dernier coup attaque.',
-          2: 'Avant de jouer, passe en revue tes échecs et tes prises.',
-          3: 'Avant de lâcher la pièce, regarde qui peut la prendre et ce qu’elle protégeait.',
-          4: 'Avant de jouer, cherche son meilleur échec et sa meilleure prise après ton coup.'}
+# À chaque question, trois leçons : pour un débutant (sous 1000), au-dessus, et pour un joueur fort (à partir de 1600).
+DEBUTANT, FORT = 1000, 1600
+LECONS = {0: ('Quand tu hésites, compare deux coups avant de choisir.',
+              'Quand rien n’est attaqué, améliore ta pièce la moins bien placée, et compare deux coups avant de choisir.',
+              'Quand rien ne se passe, trouve d’abord ce qu’il veut jouer, puis compare deux plans.'),
+          1: ('Avant de jouer, demande-toi ce que son dernier coup attaque.',
+              'Avant de jouer, cherche tout ce que son dernier coup change : une attaque, une ligne ouverte, une case abandonnée.',
+              'Son dernier coup avait un but : trouve-le avant de revenir à ton plan.'),
+          2: ('Avant de jouer, passe en revue tes échecs et tes prises.',
+              'Avant de jouer, passe en revue tes échecs, tes prises et tes menaces, et calcule chacun deux coups plus loin.',
+              'Calcule tes coups forcés jusqu’au bout, même ceux qui ont l’air de donner une pièce.'),
+          3: ('Avant de lâcher la pièce, regarde qui peut la prendre et ce qu’elle protégeait.',
+              'Avant de lâcher la pièce, compte ceux qui attaquent et ceux qui défendent, sur sa nouvelle case et sur l’ancienne.',
+              'Recompte chaque échange jusqu’à la dernière prise, et vérifie ce que ta pièce défendait.'),
+          4: ('Avant de jouer, cherche son meilleur échec et sa meilleure prise après ton coup.',
+              'Avant de jouer, cherche sa réponse la plus gênante, et ce que tu joueras ensuite.',
+              'Avant de jouer, cherche sa meilleure ressource contre ton idée, pas seulement la réponse que tu attends.')}
+
+
+def rang(elo):
+    """Le texte à choisir parmi les trois : 0 pour un débutant, 1 au-dessus, 2 pour un joueur fort."""
+    return (elo >= DEBUTANT) + (elo >= FORT)
 
 
 # ---------------------------------------------------------------- petits outils de langue
@@ -359,5 +376,5 @@ def bilan(d, k, vue, ligne):
     elif au_temps and vue[-1] >= 40:
         b['lecon'] = 'Surveille ta pendule : c’est elle qui a décidé la partie.'
     else:
-        b['lecon'] = LECONS[question] if x['moi'] or question != 1 else LECONS[2]
+        b['lecon'] = LECONS[question if x['moi'] or question != 1 else 2][rang(d['elo'])]
     return b

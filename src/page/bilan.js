@@ -16,7 +16,7 @@ const chiffre = (valeur, texte, detail = '') => `<div><div class="num">${valeur}
 export const signature = () => S.etat.conseils[S.cadence]?.main ? `Les textes d’analyse ont été écrits le ${jour(S.etat.date)}. Les chiffres, eux, suivent tes parties.` : '';
 
 export function dessiner() {
-  const c = S.cadence, d = S.etat.disc[c], s = d.score, t = S.etat.conseils[c] || {texte: [`Tes résultats en ${c}. Le détail de tes erreurs demande l’analyse de Stockfish.`]};
+  const c = S.cadence, d = S.etat.disc[c], s = d.score, t = S.etat.conseils[c];
   const chiffres = [s.n ? chiffre(`${s.pct} %`, `de victoires sur ${s.n > 1 ? `tes ${s.n} dernières parties` : 'ta seule partie classée'} : ${pluriel(s.v, 'victoire')}, ${pluriel(s.nul, 'nulle')}, ${pluriel(s.d, 'défaite')}`,
     evolution(s, 'pct', 0, 1.5)) : chiffre('–', 'aucune partie classée ne compte ici pour l’instant')];
   if (d.n) {
@@ -53,14 +53,14 @@ const selonFautes = ([nom, v, n, d]) => {
 };
 
 function details(d, t) {
-  const pire = Math.max(...d.phases.map(p => p[1]));
+  const {phases, seuil} = d.etude, pire = Math.max(...phases.map(p => p[1]));
   const ligne = e => `<tr><th scope="row">${ETIQUETTES[e].nom}</th>${['moi', 'lui'].map(q =>
     `<td><span class="nb" style="color:${ETIQUETTES[e].couleur}">${nombre(d.lab[q][e] || 0, 1)}</span></td>`).join(`<td>${badge(e)}</td>`)}</tr>`;
   return `<div class="two">
     <div class="bx"><h2>Tes coups, notés comme sur chess.com</h2><table class="tb">${COLONNES}
       <thead><tr><th>Sur 100 coups</th><td>Toi</td><td></td><td>Eux</td></tr></thead><tbody>${COMPTEES.map(ligne).join('')}</tbody></table></div>
-    <div class="bx"><h2>À quel moment tu fautes</h2>${barres(d.phases.map(p => [p[0], p[1], p[1] === pire]), ' %', 1)}
-      <p class="sm mut">Part de tes coups qui font perdre au moins 20 points de chances de gagner.</p>
+    <div class="bx"><h2>À quel moment tu fautes</h2>${barres(phases.map(p => [p[0], p[1], p[1] === pire]), ' %', 1)}
+      <p class="sm mut">Part de tes coups qui font perdre au moins ${seuil} points de chances de gagner.</p>
       ${t.forces?.length ? `<h2 class="suite">Tes forces</h2><ul class="pf">${t.forces.map(([titre, texte]) => `<li><b>${titre}</b> ${texte}</li>`).join('')}</ul>` : ''}</div></div>`;
 }
 

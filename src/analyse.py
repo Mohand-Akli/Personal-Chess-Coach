@@ -11,7 +11,7 @@ import statistics
 
 from . import chesscom, explications, moteur
 from .echecs import VALEURS, Position, lire_pgn, nom_case
-from .explications import bilan_materiel, fr
+from .explications import DEBUTANT, bilan_materiel, fr
 
 NULLES = ('agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient')
 # Dans l'ordre du tableau de chess.com : Brillant, Excellent, Délicat, Théorique, Meilleur, Très bien, Bon, Imprécision, Erreur, Manqué, Gaffe
@@ -23,7 +23,6 @@ REGLES = 4      # à augmenter quand la façon de donner les étiquettes change 
 # légères et différentes, qui votent, s'en approchent autant qu'il se ressemble à lui-même.
 REGARDS = ('depth 8', 3, -1), ('nodes 5000', 3, 1), ('depth 7', 3, -1), ('depth 8', 2, 1), ('nodes 3000', 2, -1), ('depth 7', 2, -1)
 FAUTE_GRAVE = 20      # points de chances de gagner perdus en un seul coup
-DEBUTANT = 1000       # sous cet Elo, chess.com est plus généreux : un fou contre deux pions compte déjà comme un sacrifice
 FINS = {'checkmated': 'par échec et mat', 'resigned': 'par abandon', 'timeout': 'au temps', 'abandoned': 'par abandon de partie',
         'stalemate': 'par pat', 'repetition': 'par répétition', 'agreed': 'par accord', 'insufficient': 'faute de matériel',
         '50move': 'par la règle des 50 coups', 'timevsinsufficient': 'au temps, sans matériel pour mater'}
@@ -155,7 +154,7 @@ def etiqueter(d, livre):
             continue
         elo, sien = (d['elo' if x['moi'] == mien else 'elo_lui'] or 1000 for mien in (True, False))
         reprise = bool(prec and p.cases[coup[1]] != '.' and prec['uci'][2:4] == x['uci'][2:4] and 'x' in prec['san'])
-        offre = sacrifice(p, coup, 1 if elo < DEBUTANT else 2)
+        offre = sacrifice(p, coup, 1 if elo < DEBUTANT else 2)      # chess.com est plus généreux avec un débutant : un fou contre deux pions compte déjà
 
         def juge(vu, avant):
             return juger(vu, x['uci'], raideur_de(elo), points_perdus(avant, raideur_de(sien)) if avant else 0, reprise, offre)

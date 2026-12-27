@@ -49,9 +49,9 @@ def lire(texte):
 
 
 def historiques(ici, autres):
-    """Les parties des deux, reconnues à leur heure de fin."""
+    """Les parties des deux, reconnues à leur heure de fin. « par » manque dans celles d'un ancien coach."""
     connues = {h['fin'] for h in ici}
-    return sorted(ici + [{c: h[c] for c in LIGNE} for h in autres if h['fin'] not in connues], key=lambda h: h['fin'])
+    return sorted(ici + [{c: h[c] for c in [*LIGNE, *(['par'] if isinstance(h.get('par'), str) else [])]} for h in autres if h['fin'] not in connues], key=lambda h: h['fin'])
 
 
 def analyse(ici, autre):

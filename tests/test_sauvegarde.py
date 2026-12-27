@@ -70,6 +70,11 @@ class Passer(DeuxAppareils):
         self.assertEqual((e['pseudo'], e['exclus'], len(e['liste']), e['disc']['blitz']['n'], e['auto']), ('Joueur', ['Intrus'], 3, 2, False))
         self.assertIsNone(self.telephone.lecture)      # rien à relire sur chess.com
 
+    def test_la_fin_de_chaque_partie_voyage_aussi(self):
+        self.ordinateur.historique[0]['par'], self.ordinateur.historique[1]['par'] = 'timeout', 3      # la deuxième est abîmée, la troisième vient d'un ancien coach
+        self.passer(self.ordinateur, self.telephone)
+        self.assertEqual([h.get('par') for h in self.telephone.historique], ['timeout', None, None])
+
     def test_un_nom_clair_et_un_petit_fichier(self):
         r = self.ordinateur.sauvegarder()
         self.assertRegex(r['nom'], r'^Coach échecs, Joueur, \d{4}-\d\d-\d\d\.coach$')

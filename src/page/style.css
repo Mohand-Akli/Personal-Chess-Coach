@@ -480,7 +480,7 @@ button.nb:hover { background: var(--bouton); }
   .lg button { grid-template-columns: minmax(0, 1fr); }
   .ctl.c5 { grid-template-columns: repeat(4, 1fr); }
   .ctl.c5 button:last-child { grid-column: 1 / -1; }
-  .but { font-size: 15px; }
+  .but { grid-template-columns: minmax(0, 1fr) repeat(3, auto); font-size: 15px; }
   .st, .lr .st { grid-template-columns: 1fr; }
   .seg button:not(.b1, .b2) { padding: 9px 11px; }
   .coup.essai { min-height: 48px; }      /* deux lignes, presque toujours */

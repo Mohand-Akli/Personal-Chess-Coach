@@ -236,6 +236,8 @@ class Coach:
                         self._officialiser(h['id'], g['accuracies'])
                     if g.get('rated') not in (None, h['classee']):      # l'une des deux listes ne dit pas si la partie est classée
                         h['classee'], corrigees = g['rated'], corrigees + 1
+                    if 'par' not in h:      # une ligne écrite par un ancien coach
+                        h['par'], corrigees = self._par(g), corrigees + 1
                     continue
                 try:
                     h = self._ligne(g)
@@ -249,13 +251,22 @@ class Coach:
                 ecrire(self._du_joueur('historique.json'), self._sans_calculs())
             return len(nouvelles)
 
+    def _camps(self, g):
+        return ('white', 'black') if g['white']['username'].lower() == self.pseudo.lower() else ('black', 'white')
+
+    def _par(self, g):
+        """Comment la partie s'est finie : ce que chess.com écrit du perdant (« timeout »…), ou de vous deux si elle est nulle."""
+        moi, lui = (g[c].get('result', '') for c in self._camps(g))
+        return lui if moi == 'win' else moi
+
     def _ligne(self, g):
         """Une partie de chess.com, réduite à une ligne de l'historique."""
-        moi, lui = ('white', 'black') if g['white']['username'].lower() == self.pseudo.lower() else ('black', 'white')
+        moi, lui = self._camps(g)
         r = g[moi]['result']
         return {'id': chesscom.identifiant(g), 'fin': g['end_time'], 'cadence': chesscom.CADENCES[g['time_class']], 'controle': g['time_control'], 'couleur': moi[0],
                 'adversaire': g[lui]['username'], 'resultat': 'V' if r == 'win' else 'N' if r in analyse.NULLES else 'D', 'elo': g[moi]['rating'],
-                'elo_lui': g[lui]['rating'], 'classee': g.get('rated') is not False, 'debut': ' '.join(san for san, _ in lire_pgn(g['pgn'], limite=10))}
+                'elo_lui': g[lui]['rating'], 'classee': g.get('rated') is not False, 'debut': ' '.join(san for san, _ in lire_pgn(g['pgn'], limite=10)),
+                'par': self._par(g)}
 
     def _officialiser(self, i, precisions):
         """chess.com calcule la précision d'une partie quand tu demandes son bilan là-bas : son chiffre remplace alors l'estimation."""
@@ -627,7 +638,9 @@ class Coach:
                     e['disc'][c].update(toutes=toutes, fenetre=stats.FENETRE[c], analysables=len(analysables), analysees=sum(self._a_jour(h['id']) for h in analysables))
                     e['disc'][c]['controle'] = chesscom.cadence(niveau['controle'])
                     ecrits, depuis = self.ecrits.get('disc', {}).get(c), sum(h['fin'] > self.ecrits.get('date', 0) for h in self.historique if h['compte'] and h['cadence'] == c)
-                    e['conseils'][c] = dict(ecrits, main=True) if ecrits and (depuis < PERIME or not bilan) else conseils.conseils(bilan, score, c) if bilan else None
+                    e['conseils'][c] = conseils.conseils(bilan, score, c)
+                    if ecrits and (depuis < PERIME or not bilan):
+                        e['conseils'][c] = dict(ecrits, main=True, plan=dict(ecrits.get('plan', {}), moment=e['conseils'][c]['plan']['moment']))
                     e['finir'][c] = [dict(x, faite=x['g'] in self.finies) for x in entrainement.a_finir([p for p in analysees if p['disc'] == c])]
             if e['disc'] and not any(d['actif'] for d in e['disc'].values()):
                 for d in e['disc'].values():

@@ -8,10 +8,9 @@ Une clé est « partie-coup », un jour est un nombre (datetime.date.toordinal).
 import collections
 
 from . import stats
-from .analyse import DEBUTANT
+from .explications import DEBUTANT
 
 PAR_JOUR = 5
-LEGERE = 10      # points de chances perdus : quand tes fautes graves manquent, celles-ci complètent la dose
 DIFFICILES = 'gain_rate', 'double_attaque', 'tactique_subie', 'roi_expose', 'positionnel'      # il faut y voir plusieurs coups d'avance
 RYTHME = 1, 3, 7, 21      # en jours
 
@@ -19,7 +18,7 @@ RYTHME = 1, 3, 7, 21      # en jours
 def positions(parties, cadence):
     """Toutes tes fautes à rejouer dans une cadence, les plus récentes d'abord : tes fautes graves et les mats que tu as laissés passer en restant gagnant, puis les plus légères.
     {clé: (partie, demi-coup, coup)}, de quoi en faire un exemple (stats.exemple)."""
-    choisies = [(p, k, x) for p in parties if p['disc'] == cadence for k, x in stats.coups_de(p, True) if 'k' in x and (x['p'] >= LEGERE or _grave(x))]
+    choisies = [(p, k, x) for p in parties if p['disc'] == cadence for k, x in stats.coups_de(p, True) if 'k' in x and (x['p'] >= stats.LEGERE or _grave(x))]
     return {'%s-%d' % (p['id'], k): (p, k, x) for p, k, x in sorted(choisies, key=lambda c: (_grave(c[2]), c[0]['fin'], c[1]), reverse=True)}
 
 

@@ -37,7 +37,7 @@ export function dessiner() {
         ${debut ? '' : '<button type="button" class="b2 mini" data-vue="analyses">En analyser beaucoup d’un coup</button>'}</p>
       <div class="seg" role="group" aria-label="Filtrer">${FILTRES.map(([k, nom]) =>
         `<button type="button" data-resultat="${k}" aria-pressed="${L.resultat === k}">${nom}</button>`).join('')}${
-        L.cadence ? `<button type="button" data-cadence="${L.cadence}">Voir les trois cadences</button>` : ''}</div></div>
+        L.cadence ? `<button type="button" data-cadence="${L.cadence}">Voir toutes les cadences</button>` : ''}</div></div>
     ${reprise() || debut}
     <div class="ls">${choisies.slice(0, L.limite).map(ligne).join('') || '<p class="lp">Aucune partie de ce type.</p>'}</div>
     ${choisies.length > L.limite ? '<div><button type="button" class="b2" id="plus">Afficher plus de parties</button></div>' : ''}</div>`);

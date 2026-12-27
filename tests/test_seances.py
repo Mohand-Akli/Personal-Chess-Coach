@@ -258,6 +258,17 @@ class LesTextes(AvecDesFautes):
         self.coach.oublier_bilans()
         self.assertEqual(self.ecrire(50)['titre'], 'Écrit à la main')
 
+    def test_le_chemin_du_palier_suit_toujours_tes_parties(self):
+        self.assertIn('Dans tes 13 dernières parties', self.ecrire(9)['plan']['moment'][0])
+
+    def test_une_premiere_visite_a_deja_ses_textes(self):
+        self.coach.parties, self.coach.ecrits = {}, {}
+        self.coach.oublier_bilans()
+        self.coach.historique = [ligne(n, 600 + n) for n in range(30)]
+        textes = self.coach.etat()['conseils']['blitz']
+        self.assertIn('de <b>600</b> à <b>629</b>', textes['texte'][0])
+        self.assertIn('Dans tes 20 dernières parties : <b>20 victoires</b>, et 20 points de plus.', textes['plan']['moment'])
+
     def test_ce_qu_ils_disent_de_tes_progres(self):
         b = stats.bilan([p for p in self.coach.parties.values()], 'blitz')
         s = stats.score([ligne(n, 500 + 2 * n) for n in range(60)], 'blitz')

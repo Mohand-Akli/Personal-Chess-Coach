@@ -98,8 +98,7 @@ class Conseils(unittest.TestCase):
         b, s = self.bilan(24)
         self.assertEqual(b['elo'], fiche(moi='black')['moi']['elo'])
         for famille in b['familles']:
-            seules = dict(b, familles=dict.fromkeys(b['familles'], 0), phases=[['Ouverture', 0], ['Milieu', 0], ['Finale', 5]])
-            seules['familles'][famille] = seules['nfautes'] = 9
+            seules = dict(b, etude=dict(b['etude'], n=9, familles=dict(dict.fromkeys(b['familles'], 0), **{famille: 9}), phases=[['Ouverture', 0], ['Milieu', 0], ['Finale', 5]]))
             textes = [conseils(dict(seules, elo=elo), s, 'rapide')['plan']['cols'] for elo in (300, 999, 1000, 1599, 1600, 2500)]
             with self.subTest(famille=famille):
                 self.assertEqual((textes[0], textes[2], textes[4]), (textes[1], textes[3], textes[5]))
@@ -108,14 +107,14 @@ class Conseils(unittest.TestCase):
 
     def test_un_joueur_fort_a_aussi_ses_constats(self):
         b, s = self.bilan(24)
-        forts = dict(b, elo=2100, graves_lui=.4, selon=[['Aucune', 12, 1, 2], ['1 faute', 3, 1, 5]])
+        forts = dict(b, elo=2100, graves=.5, graves_lui=.4, selon=[['Aucune', 12, 1, 2], ['1 faute', 3, 1, 5]])
         c = conseils(forts, s, 'rapide')
         self.assertIn('Sans faute grave, tu gagnes <b>80 %</b> de tes parties. Avec une ou plus, <b>33 %</b>.', ' '.join(c['texte']))
         self.assertEqual(next(but[2] for but in c['plan']['buts'] if but[1] == 'graves'), .3)      # un peu mieux que ses adversaires, pas moins bien
         familles = dict.fromkeys(b['familles'], 0)
         familles.update(cadeau=2, position=5)
         for elo, faute in ((1500, 'une pièce, une combinaison ou un mat était là'), (2100, 'rien ne tombe tout de suite')):      # sans pièce perdue, un débutant n'a rien à corriger tout de suite
-            self.assertIn(faute, ' '.join(conseils(dict(b, elo=elo, familles=familles, nfautes=7), s, 'rapide')['texte']))
+            self.assertIn(faute, ' '.join(conseils(dict(b, elo=elo, etude=dict(b['etude'], familles=familles, n=7)), s, 'rapide')['texte']))
         debutant = dict(b, elo=500, selon=[['Aucune', 3, 0, 1], ['1 faute', 4, 0, 2], ['2 fautes', 3, 0, 3], ['3 ou plus', 1, 0, 7]])
         self.assertIn('Avec zéro ou une faute grave, tu gagnes <b>70 %</b> de tes parties. Avec trois ou plus, <b>12 %</b>.', ' '.join(conseils(debutant, s, 'rapide')['texte']))
 
